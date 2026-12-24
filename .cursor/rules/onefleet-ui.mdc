@@ -1,0 +1,11 @@
+---
+description: OneFleet UI 元件、設計規格和遷移準則
+globs: "src/**/*.tsx,src/**/*.css"
+alwaysApply: false
+---
+
+- 新增或修改 UI 時，先查 src/components/ui 和 src/components/shared。優先組合現有元件；新增通用變體需同步更新 src/app/design-system/page.tsx 的示例。業務資料、路由、權限不放在基礎元件內。
+- src/styles/theme.css 是語意色、陰影、圓角和間距的來源。使用 tw: 前綴及 @/lib/utils 的 cn；不在頁面新增硬編碼色碼、任意像素字級或重複的按鈕、卡片 CSS。特殊地圖、簽名畫布等尺寸可按功能需要單獨處理。
+- 頁面標題 text-2xl，區塊 text-xl，卡片及手機正文 text-base，一般正文 text-sm，輔助 text-xs。間距優先 gap-2/3/4/6，控制項 rounded-md、卡片 rounded-lg、對話框 rounded-xl。
+- 使用 Button 的 sm/default/lg 對應密集表格、一般操作、手機主要操作。表單提交明確指定 type="submit"。圖示使用 lucide-react；純圖示操作需有可存取名稱。輸入保留 label，錯誤連結 aria-describedby；狀態不可只靠顏色，互動元素保留鍵盤焦點。
+- 列表處理載入、空白、失敗、成功四種狀態。驗證手機與桌面長文字、鍵盤及 disabled 狀態。遷移舊畫面時保持 API 和操作流程，不引入全域 reset 或新增頁面級 globals.css 覆蓋。

@@ -1,0 +1,11 @@
+.table.table { min-width: 600px; table-layout: fixed; }
+.table.table th:first-child, .table.table td:first-child { width: 22%; text-align: left; padding-inline: 18px; }
+.table.table th:nth-child(2) { width: 32%; }
+.table.table td { overflow-wrap: anywhere; white-space: normal; }
+.dialog.dialog { margin: auto; padding: 0; width: min(460px, 94vw); max-height: 90dvh; overflow: auto; border: none; color: inherit; }
+.dialog:not([open]) { display: none; }
+.dialog::backdrop { background: rgb(15 23 42 / 45%); }
+.dialog form > label { display: grid; gap: 6px; margin: 14px 20px; font-size: 13px; font-weight: 500; }
+.dialog label input, .dialog label select { width: 100%; padding: 9px 12px; border: 1px solid #dbe3ef; border-radius: 8px; font: inherit; }
+.dialog input:read-only, .dialog select:disabled { background: #f1f5f9; }
+.error { margin: 12px 20px; color: #b91c1c; font-size: 13px; }

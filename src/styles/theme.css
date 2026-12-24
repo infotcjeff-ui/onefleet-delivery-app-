@@ -1,0 +1,71 @@
+/* Keep legacy screens isolated: prefixed utilities, no global Preflight. */
+@import 'tailwindcss/theme.css' layer(theme) prefix(tw);
+@import 'tailwindcss/utilities.css' prefix(tw) source(none);
+@source '../app/**/*.tsx';
+@source '../components/**/*.tsx';
+
+@theme static {
+  --color-*: initial;
+  --color-delivery: #0284c7;
+  --color-delivery-hover: #0369a1;
+  --color-delivery-bg: #f9fafb;
+  --color-delivery-label: #64748b;
+  --color-delivery-value: #1e293b;
+  --color-delivery-line: #f3f4f6;
+  --color-delivery-active: #eff6ff;
+  --color-delivery-ring: #7dd3fc;
+  --color-delivery-current: #3b82f6;
+  --color-delivery-done: #10b981;
+  --color-delivery-pending: #9ca3af;
+  --color-delivery-package: #d97706;
+  --color-scrim: #000;
+  --shadow-delivery: 0 8px 28px -4px rgb(14 165 233 / .5);
+  --text-stage: 10px;
+  --color-background: #f8fafc;
+  --color-foreground: #0f172a;
+  --color-card: #ffffff;
+  --color-card-foreground: var(--tw-color-foreground);
+  --color-primary: #1e3a5f;
+  --color-primary-hover: #162d4a;
+  --color-primary-foreground: #ffffff;
+  --color-muted: #f1f5f9;
+  --color-muted-foreground: #52647a;
+  --color-secondary: var(--tw-color-muted);
+  --color-secondary-foreground: var(--tw-color-primary);
+  --color-accent: #eaf2ff;
+  --color-accent-foreground: #1d4ed8;
+  --color-ring: #2563eb;
+  --color-border: #e2e8f0;
+  --color-input: #94a3b8;
+  --color-success: #047857;
+  --color-success-soft: #ecfdf5;
+  --color-warning: #92400e;
+  --color-warning-soft: #fffbeb;
+  --color-destructive: #b91c1c;
+  --color-destructive-soft: #fef2f2;
+  --color-destructive-foreground: #ffffff;
+  --color-popover: var(--tw-color-card);
+  --color-popover-foreground: var(--tw-color-foreground);
+  --spacing: 0.25rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --shadow-card: 0 2px 6px rgb(15 23 42 / 0.04);
+  /* globals.css loads only digits for Geist, so Latin letters use Geist Mono. */
+  --font-sans: 'Geist', 'Geist Mono', 'Noto Sans TC', sans-serif;
+  --font-mono: 'Geist', 'Geist Mono', 'Noto Sans TC', sans-serif;
+}
+
+html:has([data-delivery-detail]),
+.delivery-scroll {
+  scrollbar-width: none;
+}
+
+html:has([data-delivery-detail])::-webkit-scrollbar,
+.delivery-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+@utility focus-ring {
+  &:focus-visible { outline: 2px solid var(--tw-color-ring); outline-offset: 3px; }
+}

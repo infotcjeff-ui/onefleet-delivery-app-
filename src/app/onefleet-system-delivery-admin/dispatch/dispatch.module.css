@@ -1,0 +1,246 @@
+/* Dispatch-only additions. Existing console classes stay in globals.css. */
+
+.assignFormGrid {
+  max-height: min(60dvh, 560px);
+  overflow: auto;
+  padding: 16px 20px;
+}
+
+.assignDateTime {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.requiredMark {
+  margin-left: 2px;
+  color: #dc2626;
+}
+
+.fieldError {
+  margin: 2px 0 0;
+  color: #b91c1c;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.assignWarning {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 7px 9px;
+  border: 1px solid #fde68a;
+  border-radius: 6px;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.recipientField {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+}
+.recipientLabel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.recipientLabel button {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #6d28d9;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.recipientLabel button:hover { text-decoration: underline; }
+.recipientLabel button:focus-visible { outline: 2px solid #7c3aed; outline-offset: 3px; }
+
+.assignHint {
+  margin: 0;
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.assignJobs {
+  display: grid;
+  gap: 10px;
+}
+
+.assignJob {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.assignJob > header {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.assignJob > header strong {
+  color: #1e40af;
+  font-size: 12px;
+}
+
+.assignJob > header small,
+.assignJob > header span {
+  overflow: hidden;
+  color: #64748b;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assignJob > label {
+  display: grid;
+  gap: 4px;
+  color: #475569;
+  font-size: 11px;
+}
+
+.assignJob select,
+.assignItems input,
+.assignJob textarea {
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+  background: #fff;
+  color: #334155;
+  font: inherit;
+  font-size: 11px;
+}
+
+.assignJob select:focus-visible,
+.assignItems input:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 1px;
+}
+
+.assignItems {
+  display: grid;
+  gap: 6px;
+}
+
+.assignItem {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px auto 26px;
+  align-items: start;
+  gap: 5px;
+}
+
+.assignItem > .fieldError {
+  grid-column: 1 / -1;
+}
+
+.assignItem.hasError select,
+.assignItem.hasError input {
+  border-color: #fca5a5;
+  background: #fff7f7;
+}
+
+.assignUnit {
+  align-self: center;
+  color: #64748b;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.assignItemRemove {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  margin-top: 3px;
+  place-items: center;
+  border: 1px solid #e2e8f0;
+  border-radius: 5px;
+  background: #fff;
+  color: #b91c1c;
+  cursor: pointer;
+}
+
+.assignItemActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.assignItemActions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 9px;
+  border: 1px dashed #bfdbfe;
+  border-radius: 5px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.assignFormError {
+  margin: 0 20px 10px;
+  padding: 8px 10px;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.assignSummary {
+  margin-right: auto;
+  align-self: center;
+  color: #64748b;
+  font-size: 11px;
+}
+
+.messageError {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.pickupDiscrepancy {
+  color: #b45309 !important;
+  white-space: normal !important;
+}
+
+.lockedNote {
+  color: #64748b;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  .assignFormGrid {
+    grid-template-columns: 1fr;
+    padding: 12px 14px;
+  }
+  .assignItem {
+    grid-template-columns: minmax(0, 1fr) 62px 26px;
+  }
+  .assignUnit {
+    display: none;
+  }
+  .assignSummary {
+    display: none;
+  }
+}
