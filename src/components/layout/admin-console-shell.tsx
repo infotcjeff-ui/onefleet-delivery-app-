@@ -298,11 +298,15 @@ export function AdminConsoleFrame({ children }: { children: ReactNode }) {
                   role="dialog"
                   aria-label="系統通知"
                   className="tw:absolute tw:top-10 tw:right-0 tw:z-[9999] tw:w-80 tw:max-w-[calc(100vw-2rem)] tw:overflow-hidden tw:rounded-xl tw:bg-white tw:text-slate-900"
-                  style={{ border: "1px solid #e2e8f0", boxShadow: "0 10px 30px rgba(15, 23, 42, 0.12)" }}
+                  style={{
+                    backgroundColor: "#ffffff",
+                    border: "1px solid #e2e8f0",
+                    boxShadow: "0 10px 30px rgba(15, 23, 42, 0.12)",
+                  }}
                 >
                   <div
                     className="tw:flex tw:items-center tw:justify-between tw:px-4 tw:py-3"
-                    style={{ borderBottom: "1px solid #f1f5f9" }}
+                    style={{ backgroundColor: "#ffffff", borderBottom: "1px solid #f1f5f9" }}
                   >
                     <strong className="tw:text-xs tw:font-semibold tw:text-slate-900">
                       通知{notifications.length > 0 ? ` (${notifications.length})` : ""}
