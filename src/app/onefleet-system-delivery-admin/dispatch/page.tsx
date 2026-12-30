@@ -10,7 +10,7 @@ import { PlannerButton } from '@/components/shared/planner-button';
 import { invalidateCache } from '@/lib/console/client-cache';
 import { DispatchCalendar } from "@/components/shared/dispatch-calendar";
 import { cn } from "@/lib/utils";
-import { AdminConsoleShell } from "@/components/layout/admin-console-shell";
+import { AdminConsoleShell, useShellNotifications } from "@/components/layout/admin-console-shell";
 import { ConsoleToast } from "@/components/layout/console-toast";
 import { type DeliveryTemplate } from "@/lib/console/deliveries";
 import { loadFleet, type FleetVehicle } from "@/lib/console/vehicles";
@@ -125,6 +125,20 @@ export default function DispatchPage() {
   const askConfirm = (config: NonNullable<typeof confirmState>) => setConfirmState(config);
   const [loadingDrivers, setLoadingDrivers] = useState(true);
   const [driversError, setDriversError] = useState("");
+  const shellNotifications = useShellNotifications();
+
+  useEffect(() => {
+    if (!shellNotifications) return;
+    if (driversError) {
+      shellNotifications.pushNotification({
+        id: "dispatch-drivers-error",
+        title: `${driversError} 指派前請重新整理。`,
+        tone: "error",
+      });
+    } else {
+      shellNotifications.removeNotification("dispatch-drivers-error");
+    }
+  }, [driversError, shellNotifications]);
 
   useEffect(() => {
     let active = true;
@@ -364,7 +378,7 @@ export default function DispatchPage() {
 
   return <AdminConsoleShell title="派單" eyebrow="配送管理" subtitle="訂單主檔管理與每日派發"><section className="console-page dispatch-page" data-testid="dispatch-page">
     <div className="stats-grid"><Stat label="永久單" value={templates.length} icon={<FileText size={19}/>}/><Stat label="本月待指派" value={unassigned} icon={<Clock3 size={19}/>} tone="amber"/><Stat label="本月進行中" value={inProgress} icon={<Truck size={19}/>} tone="blue"/></div>
-    {catalogError && <div className={`console-message ${styles.messageError}`} role="alert" data-testid="catalog-error">資料載入失敗：{catalogError}<button onClick={() => void Promise.all([refreshTemplates(), refreshResources()])} aria-label="重試">重試</button></div>}
+    {catalogError && <ConsoleToast tone="error" text={`資料載入失敗：${catalogError}`} testId="catalog-error" onRetry={() => void Promise.all([refreshTemplates(), refreshResources()])} />}
     {message && <ConsoleToast tone={message.tone} text={message.text} onDismiss={() => setMessage(null)} testId="dispatch-message" />}
     <div className="dispatch-workspace"><section className="dispatch-list-card"><header className="dispatch-card-header tw:flex-wrap tw:gap-2"><div><span className="dispatch-card-icon"><FileText size={17}/></span><div><h3>配送單列表</h3></div></div>
       <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
@@ -547,7 +561,6 @@ export default function DispatchPage() {
     </Dialog>
     {assignJobs && <AssignDispatchDialog jobs={assignJobs} drivers={drivers} vehicles={vehicles} inventory={inventory} warehouses={warehouses} defaultDate={selectedDate} onClose={() => setAssignJobs(null)} onSubmit={submitAssignments}/>}
     {loadingDrivers && <p className={styles.assignHint} role="status">正在載入司機…</p>}
-    {driversError && <p className={styles.fieldError} role="alert">{driversError} 指派前請重新整理。</p>}
     {!resourcesReady && <p className={styles.assignHint} role="status">正在載入倉庫及庫存資料…</p>}
   </section></AdminConsoleShell>;
 }

@@ -7,7 +7,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowLeft, ChevronDown, LayoutDashboard, Package, ClipboardList, Warehouse, Boxes, ContactRound, Truck, ShieldCheck, FileText, Users, Settings, ChartNoAxesCombined, Menu, X, LogOut, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Bell, ChevronDown, LayoutDashboard, Package, ClipboardList, Warehouse, Boxes, ContactRound, Truck, ShieldCheck, FileText, Users, Settings, ChartNoAxesCombined, Menu, X, LogOut, type LucideIcon } from "lucide-react";
 import { ADMIN_MENU, type AdminMenuGroup, type AdminMenuItem, type AdminMenuLink } from "@/lib/console/admin-menu";
 import { ANIMATION_EASE, MODAL_FADE, SIDEBAR_DRAWER_DURATION } from "@/lib/console/design-tokens";
 import { useBrandLogo } from "@/lib/console/use-brand-logo";
@@ -16,6 +16,25 @@ import { clearClientSession, fetchClientSession, peekClientSession, type ClientS
 type Auth = { account: string; role: string };
 type Group = string | null;
 const iconMap: Record<string, LucideIcon> = { LayoutDashboard, Package, ClipboardList, Warehouse, Boxes, ContactRound, Truck, ShieldCheck, FileText, Users, Settings, ChartNoAxesCombined };
+
+export type ShellNotification = {
+  id: string;
+  title: string;
+  tone?: "info" | "warning" | "error";
+};
+
+type ShellNotificationsContextValue = {
+  notifications: ShellNotification[];
+  pushNotification: (item: ShellNotification) => void;
+  removeNotification: (id: string) => void;
+  clearNotifications: () => void;
+};
+
+const NotificationsContext = createContext<ShellNotificationsContextValue | null>(null);
+
+export function useShellNotifications() {
+  return useContext(NotificationsContext);
+}
 
 type ShellHeaderMeta = { eyebrow: string; title: string; subtitle: string };
 type ShellTitleContext = { setHeader: (meta: Partial<ShellHeaderMeta>) => void } | null;
@@ -191,6 +210,41 @@ export function AdminConsoleFrame({ children }: { children: ReactNode }) {
       </div>
     );
   };
+  const [notifications, setNotifications] = useState<ShellNotification[]>([]);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const notifRef = useRef<HTMLDivElement>(null);
+
+  const pushNotification = useCallback((item: ShellNotification) => {
+    setNotifications((prev) => {
+      const filtered = prev.filter((n) => n.id !== item.id);
+      return [item, ...filtered];
+    });
+  }, []);
+
+  const removeNotification = useCallback((id: string) => {
+    setNotifications((prev) => prev.filter((n) => n.id !== id));
+  }, []);
+
+  const clearNotifications = useCallback(() => {
+    setNotifications([]);
+  }, []);
+
+  useEffect(() => {
+    if (!notifOpen) return;
+    const onDown = (event: MouseEvent) => {
+      if (notifRef.current && !notifRef.current.contains(event.target as Node)) {
+        setNotifOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [notifOpen]);
+
+  const notificationsValue = useMemo(
+    () => ({ notifications, pushNotification, removeNotification, clearNotifications }),
+    [notifications, pushNotification, removeNotification, clearNotifications],
+  );
+
   const nav = <nav className="console-nav" aria-label="後台導覽">{ADMIN_MENU.map((item: AdminMenuItem) => item.kind === "link" ? linkItem(item) : group(item))}</nav>;
 
   return <div className={`console-shell ${collapsed ? "console-collapsed" : ""} ${peek ? "console-peek" : ""}`}>
@@ -221,15 +275,82 @@ export function AdminConsoleFrame({ children }: { children: ReactNode }) {
             <h1 className="console-title">{headerMeta.title}</h1>
             {headerMeta.subtitle ? <p className="console-subtitle">{headerMeta.subtitle}</p> : null}
           </div>
-          <div className="console-header-right"><time className="console-clock">{clock} HKT</time><span className="console-avatar" aria-hidden="true">{auth.account.slice(0,1).toUpperCase()}</span><span className="console-account">{auth.account}</span><button className="console-logout" onClick={logout}><LogOut size={14}/><span>登出</span></button></div>
+          <div className="console-header-right">
+            <time className="console-clock">{clock} HKT</time>
+            <div ref={notifRef} className="tw:relative tw:inline-flex tw:items-center">
+              <button
+                type="button"
+                aria-label="通知"
+                aria-expanded={notifOpen}
+                onClick={() => setNotifOpen((open) => !open)}
+                className="tw:relative tw:inline-flex tw:h-8 tw:w-8 tw:cursor-pointer tw:items-center tw:justify-center tw:rounded-lg tw:border tw:border-solid tw:border-border tw:bg-background tw:text-muted-foreground tw:transition-colors tw:hover:bg-accent tw:hover:text-foreground"
+              >
+                <Bell size={15} />
+                {notifications.length > 0 && (
+                  <span className="tw:absolute tw:-top-1 tw:-right-1 tw:inline-flex tw:min-w-[16px] tw:h-4 tw:items-center tw:justify-center tw:rounded-full tw:bg-destructive tw:px-1 tw:text-[10px] tw:font-semibold tw:leading-none tw:text-white">
+                    {notifications.length > 9 ? "9+" : notifications.length}
+                  </span>
+                )}
+              </button>
+              {notifOpen && (
+                <div
+                  role="dialog"
+                  aria-label="系統通知"
+                  className="tw:absolute tw:top-10 tw:right-0 tw:z-[9999] tw:w-80 tw:max-w-[calc(100vw-2rem)] tw:rounded-xl tw:border tw:border-solid tw:border-border tw:bg-card tw:p-3 tw:text-card-foreground tw:shadow-xl"
+                >
+                  <div className="tw:mb-2 tw:flex tw:items-center tw:justify-between tw:border-b tw:border-solid tw:border-border tw:pb-2">
+                    <strong className="tw:text-xs tw:font-semibold">通知（{notifications.length}）</strong>
+                    {notifications.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={clearNotifications}
+                        className="tw:cursor-pointer tw:border-0 tw:bg-transparent tw:p-0 tw:text-[11px] tw:text-muted-foreground tw:hover:text-foreground"
+                      >
+                        清除全部
+                      </button>
+                    )}
+                  </div>
+                  {notifications.length === 0 ? (
+                    <p className="tw:py-4 tw:text-center tw:text-xs tw:text-muted-foreground">目前沒有通知</p>
+                  ) : (
+                    <ul className="tw:m-0 tw:flex tw:max-h-72 tw:list-none tw:flex-col tw:gap-1.5 tw:overflow-y-auto tw:p-0">
+                      {notifications.map((item) => (
+                        <li
+                          key={item.id}
+                          className="tw:flex tw:items-start tw:justify-between tw:gap-2 tw:rounded-lg tw:bg-muted/60 tw:px-2.5 tw:py-2 tw:text-xs"
+                        >
+                          <span className={item.tone === "error" ? "tw:text-destructive" : "tw:text-foreground"}>
+                            {item.title}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label="關閉此通知"
+                            onClick={() => removeNotification(item.id)}
+                            className="tw:shrink-0 tw:cursor-pointer tw:border-0 tw:bg-transparent tw:p-0 tw:text-muted-foreground tw:hover:text-foreground"
+                          >
+                            <X size={12} />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
+            <span className="console-avatar" aria-hidden="true">{auth.account.slice(0,1).toUpperCase()}</span>
+            <span className="console-account">{auth.account}</span>
+            <button className="console-logout" onClick={logout}><LogOut size={14}/><span>登出</span></button>
+          </div>
         </header>
         <AnimatePresence>{drawerOpen && <><motion.button className="console-drawer-scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: MODAL_FADE }} onClick={() => setDrawerOpen(false)} aria-label="關閉導覽選單"/><motion.aside className="console-mobile-drawer" initial={{ x: "-100%" }} animate={{ x: 0 }} exit={{ x: "-100%" }} transition={{ duration: SIDEBAR_DRAWER_DURATION, ease: ANIMATION_EASE }}><div className="console-drawer-heading"><strong>選單</strong><button onClick={() => setDrawerOpen(false)} aria-label="關閉選單"><X size={18}/></button></div>{nav}<footer className="console-sidebar-footer">OneFleet Driver Portal</footer></motion.aside></>}</AnimatePresence>
         <ConsoleToastProvider>
-          <ShellTitle.Provider value={shellTitleValue}>
-            <main className="console-main">
-              <div key={pathname} className="console-scroll console-page-enter">{children}</div>
-            </main>
-          </ShellTitle.Provider>
+          <NotificationsContext.Provider value={notificationsValue}>
+            <ShellTitle.Provider value={shellTitleValue}>
+              <main className="console-main">
+                <div key={pathname} className="console-scroll console-page-enter">{children}</div>
+              </main>
+            </ShellTitle.Provider>
+          </NotificationsContext.Provider>
         </ConsoleToastProvider>
       </div>
     </div>
