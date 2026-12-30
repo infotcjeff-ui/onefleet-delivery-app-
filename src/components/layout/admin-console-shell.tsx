@@ -283,7 +283,8 @@ export function AdminConsoleFrame({ children }: { children: ReactNode }) {
                 aria-label="通知"
                 aria-expanded={notifOpen}
                 onClick={() => setNotifOpen((open) => !open)}
-                className="tw:relative tw:inline-flex tw:h-8 tw:w-8 tw:cursor-pointer tw:items-center tw:justify-center tw:rounded-lg tw:border tw:border-solid tw:border-border tw:bg-background tw:text-muted-foreground tw:transition-colors tw:hover:bg-accent tw:hover:text-foreground"
+                className="tw:relative tw:inline-flex tw:h-8 tw:w-8 tw:cursor-pointer tw:items-center tw:justify-center tw:rounded-lg tw:border-0 tw:bg-transparent tw:text-muted-foreground tw:transition-colors tw:hover:bg-accent tw:hover:text-foreground"
+                style={{ border: "1px solid #e2e8f0", backgroundColor: "#ffffff" }}
               >
                 <Bell size={15} />
                 {notifications.length > 0 && (
@@ -296,37 +297,43 @@ export function AdminConsoleFrame({ children }: { children: ReactNode }) {
                 <div
                   role="dialog"
                   aria-label="系統通知"
-                  className="tw:absolute tw:top-10 tw:right-0 tw:z-[9999] tw:w-80 tw:max-w-[calc(100vw-2rem)] tw:rounded-xl tw:border tw:border-solid tw:border-border tw:bg-card tw:p-3 tw:text-card-foreground tw:shadow-xl"
+                  className="tw:absolute tw:top-10 tw:right-0 tw:z-[9999] tw:w-80 tw:max-w-[calc(100vw-2rem)] tw:overflow-hidden tw:rounded-xl tw:bg-white tw:text-slate-900"
+                  style={{ border: "1px solid #e2e8f0", boxShadow: "0 10px 30px rgba(15, 23, 42, 0.12)" }}
                 >
-                  <div className="tw:mb-2 tw:flex tw:items-center tw:justify-between tw:border-b tw:border-solid tw:border-border tw:pb-2">
-                    <strong className="tw:text-xs tw:font-semibold">通知（{notifications.length}）</strong>
+                  <div
+                    className="tw:flex tw:items-center tw:justify-between tw:px-4 tw:py-3"
+                    style={{ borderBottom: "1px solid #f1f5f9" }}
+                  >
+                    <strong className="tw:text-xs tw:font-semibold tw:text-slate-900">
+                      通知{notifications.length > 0 ? ` (${notifications.length})` : ""}
+                    </strong>
                     {notifications.length > 0 && (
                       <button
                         type="button"
                         onClick={clearNotifications}
-                        className="tw:cursor-pointer tw:border-0 tw:bg-transparent tw:p-0 tw:text-[11px] tw:text-muted-foreground tw:hover:text-foreground"
+                        className="tw:cursor-pointer tw:border-0 tw:bg-transparent tw:p-0 tw:text-[11px] tw:font-medium tw:text-slate-500 tw:hover:text-slate-900"
                       >
                         清除全部
                       </button>
                     )}
                   </div>
                   {notifications.length === 0 ? (
-                    <p className="tw:py-4 tw:text-center tw:text-xs tw:text-muted-foreground">目前沒有通知</p>
+                    <p className="tw:m-0 tw:py-7 tw:text-center tw:text-xs tw:text-slate-400">目前沒有通知</p>
                   ) : (
-                    <ul className="tw:m-0 tw:flex tw:max-h-72 tw:list-none tw:flex-col tw:gap-1.5 tw:overflow-y-auto tw:p-0">
+                    <ul className="tw:m-0 tw:flex tw:max-h-72 tw:list-none tw:flex-col tw:gap-1.5 tw:overflow-y-auto tw:p-2">
                       {notifications.map((item) => (
                         <li
                           key={item.id}
-                          className="tw:flex tw:items-start tw:justify-between tw:gap-2 tw:rounded-lg tw:bg-muted/60 tw:px-2.5 tw:py-2 tw:text-xs"
+                          className="tw:flex tw:items-start tw:justify-between tw:gap-2 tw:rounded-lg tw:bg-slate-50 tw:px-3 tw:py-2 tw:text-xs"
                         >
-                          <span className={item.tone === "error" ? "tw:text-destructive" : "tw:text-foreground"}>
+                          <span className={item.tone === "error" ? "tw:text-red-600" : "tw:text-slate-700"}>
                             {item.title}
                           </span>
                           <button
                             type="button"
                             aria-label="關閉此通知"
                             onClick={() => removeNotification(item.id)}
-                            className="tw:shrink-0 tw:cursor-pointer tw:border-0 tw:bg-transparent tw:p-0 tw:text-muted-foreground tw:hover:text-foreground"
+                            className="tw:shrink-0 tw:cursor-pointer tw:border-0 tw:bg-transparent tw:p-0 tw:text-slate-400 tw:hover:text-slate-700"
                           >
                             <X size={12} />
                           </button>
