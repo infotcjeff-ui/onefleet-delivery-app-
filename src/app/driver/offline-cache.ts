@@ -1,3 +1,4 @@
+import { isLocalDispatch } from '@/lib/local-dispatch';
 import type { Detail, Job } from '@/lib/driver-flow';
 
 /**
@@ -12,7 +13,7 @@ const LIST = 'onefleet-driver-list:';
 type StoredJob = { account: string; job: Detail };
 
 export function cacheJob(account: string, job: Detail) {
-  if (!account) return;
+  if (!account || isLocalDispatch(job.id)) return;
   try {
     const events: Detail['events'] = {};
     for (const [stage, proof] of Object.entries(job.events)) {
@@ -36,7 +37,7 @@ export function cachedJob(account: string, id: string): Detail | undefined {
 
 export function cacheList(account: string, data: { jobs: Job[]; driverName: string }) {
   if (!account) return;
-  try { localStorage.setItem(LIST + account, JSON.stringify(data)); } catch { /* best effort */ }
+  try { localStorage.setItem(LIST + account, JSON.stringify({ ...data, jobs: data.jobs.filter(job => !isLocalDispatch(job.id)) })); } catch { /* best effort */ }
 }
 
 export function cachedList(account: string): { jobs: Job[]; driverName: string } | undefined {

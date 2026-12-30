@@ -177,15 +177,14 @@ export function validateAssignment(input: {
   return { ok: true, jobs: validated };
 }
 
-/** Pickup-time mismatches: quantities actually taken vs planned, and where it was taken from. */
+/** The delivery destination is independent of the pickup location. */
 export function pickupDiscrepancies(
-  row: Pick<DispatchRecord, "address" | "items" | "pickupAddress">,
+  row: Pick<DispatchRecord, "items" | "pickupAddress">,
   warehouse?: ResourceOption,
 ) {
   const messages: string[] = [];
-  if (row.pickupAddress) {
-    if (row.address && row.pickupAddress !== row.address) messages.push(`取貨地址與送貨地址不同：${row.pickupAddress}`);
-    if (warehouse?.address && warehouse.address !== row.pickupAddress) messages.push(`與倉庫登記地址不同：倉庫 ${warehouse.address}`);
+  if (row.pickupAddress && warehouse?.address && warehouse.address !== row.pickupAddress) {
+    messages.push(`與倉庫登記地址不同：倉庫 ${warehouse.address}`);
   }
   for (const item of row.items ?? []) {
     const actual = (item as ExtendedDeliveryItem).actualQuantity;

@@ -9,7 +9,11 @@ export function openDispatchStore(path = dispatchDatabasePath()) {
   db.exec(`PRAGMA busy_timeout=3000;
     CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, data TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS events(id TEXT, action TEXT, proof TEXT);
-    CREATE INDEX IF NOT EXISTS by_job ON events(id, action);`);
+    CREATE INDEX IF NOT EXISTS by_job ON events(id, action);
+    CREATE TABLE IF NOT EXISTS tracking_addresses(
+      job_id TEXT NOT NULL, stage TEXT NOT NULL, submitted_at TEXT NOT NULL, address TEXT NOT NULL,
+      PRIMARY KEY(job_id, stage, submitted_at)
+    );`);
   ensureCatalog(db);
   return db;
 }

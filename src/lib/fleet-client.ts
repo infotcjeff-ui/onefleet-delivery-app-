@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef } from "react";
+import { invalidateCache } from "@/lib/console/client-cache";
 
 export const fleetBase = "/onefleet-system-delivery-admin/vehicle";
 
@@ -27,6 +28,14 @@ export async function fleetApi<T = UntypedJson>(
       field: data?.field,
       status: result.status,
     });
+  // Mutations must invalidate cached fleet lists/options so the next view is fresh.
+  if ((init.method ?? "GET").toUpperCase() !== "GET") {
+    if (path.includes("/api/fleet/upload")) invalidateCache("fleet:list:");
+    else {
+      invalidateCache("fleet:");
+      if (path.startsWith("/api/fleet/options")) invalidateCache("fleet:options");
+    }
+  }
   return data;
 }
 

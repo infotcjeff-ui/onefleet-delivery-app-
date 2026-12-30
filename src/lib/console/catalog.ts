@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { cachedJson, invalidateCache, peekCached, setCached } from "@/lib/console/client-cache";
 
 /**
  * Catalog hook shared by the dispatch and admin CRUD screens.
@@ -23,6 +24,9 @@ export type CatalogOptions<T> = {
 };
 
 const migrated = new Set<string>();
+const catalogKey = (key: string) => `catalog:${key}`;
+// Long enough to make page switches instant; mutations invalidate explicitly.
+const CATALOG_TTL = 30_000;
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, { cache: "no-store", ...init });
@@ -51,53 +55,74 @@ function readLocal<T>(key: string): T[] | undefined {
 export function mirrorCatalog<T extends { id: string }>(key: string, rows: T[]) {
   if (typeof localStorage === "undefined") return;
   try {
-    localStorage.setItem(key, JSON.stringify(rows));
+    const next = JSON.stringify(rows);
+    // Only broadcast real changes; otherwise listeners refresh in a loop.
+    if (localStorage.getItem(key) === next) return;
+    localStorage.setItem(key, next);
     window.dispatchEvent(new CustomEvent("onefleet:deliveries-updated", { detail: { key } }));
   } catch {
     /* The server copy stays authoritative when storage is unavailable. */
   }
 }
 
+async function fetchCatalog<T>(key: string, migrate: boolean): Promise<CatalogResponse<T>> {
+  let result = await request<CatalogResponse<T>>(`/api/catalog?key=${encodeURIComponent(key)}`);
+  if (!result.exists && migrate && !migrated.has(key)) {
+    migrated.add(key);
+    const local = readLocal<T>(key);
+    if (local?.length) {
+      try {
+        await request<{ migrated: string[] }>("/api/catalog", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ rows: { [key]: local } }),
+        });
+        result = await request<CatalogResponse<T>>(`/api/catalog?key=${encodeURIComponent(key)}`);
+      } catch {
+        /* Migration is best-effort: keep showing the empty server catalog. */
+      }
+    }
+  }
+  return result;
+}
+
 export function useCatalog<T extends { id: string }>(key: string, options: CatalogOptions<T> = {}) {
-  const [rows, setRows] = useState<T[]>([]);
-  const [ready, setReady] = useState(false);
+  const initial = peekCached<CatalogResponse<T>>(catalogKey(key), CATALOG_TTL);
+  const [rows, setRows] = useState<T[]>(initial?.rows ?? []);
+  const [ready, setReady] = useState(!!initial);
   const [error, setError] = useState("");
-  const version = useRef<string | null>(null);
+  const version = useRef<string | null>(initial?.version ?? null);
   const active = useRef(true);
   const onSaved = useRef(options.onSaved);
   onSaved.current = options.onSaved;
 
-  const load = useCallback(async (migrate: boolean) => {
-    let result = await request<CatalogResponse<T>>(`/api/catalog?key=${encodeURIComponent(key)}`);
-    if (!result.exists && migrate && !migrated.has(key)) {
-      migrated.add(key);
-      const local = readLocal<T>(key);
-      if (local?.length) {
-        try {
-          await request<{ migrated: string[] }>("/api/catalog", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ rows: { [key]: local } }),
-          });
-          result = await request<CatalogResponse<T>>(`/api/catalog?key=${encodeURIComponent(key)}`);
-        } catch {
-          /* Migration is best-effort: keep showing the empty server catalog. */
-        }
-      }
-    }
-    if (!active.current) return result;
+  const apply = useCallback((result: CatalogResponse<T>) => {
     version.current = result.version;
     setRows(result.rows);
     setError("");
     // Keep the legacy localStorage reader working without ever overwriting a
     // local copy that has not been migrated yet.
     if (result.exists && readLocal(key) === undefined) mirrorCatalog(key, result.rows);
-    return result;
   }, [key]);
 
-  const refresh = useCallback(async () => {
+  const load = useCallback(async (migrate: boolean, force = false) => {
+    let result: CatalogResponse<T>;
+    if (!force) {
+      const hit = peekCached<CatalogResponse<T>>(catalogKey(key), CATALOG_TTL);
+      if (hit) {
+        if (active.current) apply(hit);
+        return hit;
+      }
+    }
+    result = await cachedJson(catalogKey(key), () => fetchCatalog<T>(key, migrate), CATALOG_TTL, force);
+    if (!active.current) return result;
+    apply(result);
+    return result;
+  }, [key, apply]);
+
+  const refresh = useCallback(async (force = true) => {
     try {
-      await load(true);
+      await load(true, force);
     } catch (cause) {
       if (active.current) setError(cause instanceof Error ? cause.message : "目錄資料載入失敗。");
     } finally {
@@ -107,12 +132,18 @@ export function useCatalog<T extends { id: string }>(key: string, options: Catal
 
   useEffect(() => {
     active.current = true;
+    const hit = peekCached<CatalogResponse<T>>(catalogKey(key), CATALOG_TTL);
+    if (hit) {
+      apply(hit);
+      setReady(true);
+      return () => { active.current = false; };
+    }
     setReady(false);
-    void refresh();
+    void refresh(false);
     return () => {
       active.current = false;
     };
-  }, [refresh]);
+  }, [key, refresh, apply]);
 
   const save = useCallback(async (next: T[]) => {
     try {
@@ -122,16 +153,19 @@ export function useCatalog<T extends { id: string }>(key: string, options: Catal
         body: JSON.stringify({ rows: next, version: version.current }),
       });
       version.current = result.version;
+      setCached(catalogKey(key), result);
       setRows(result.rows);
       setError("");
       onSaved.current?.(result.rows);
       if (!onSaved.current) mirrorCatalog(key, result.rows);
+      // Dispatch lists and reports read the same SQLite store; drop their cache too.
+      invalidateCache("dispatch:");
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "儲存失敗。";
       setError(message);
       // A conflict means someone else (or a reservation) changed the rows.
       if ((cause as Error & { status?: number }).status === 409) {
-        await refresh();
+        await refresh(true);
         setError(message);
       }
       throw cause;

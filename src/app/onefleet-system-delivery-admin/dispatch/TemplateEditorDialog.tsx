@@ -11,6 +11,7 @@ type TemplateDraft = {
   deliveryId?: string;
   warehouseId: string;
   customerId: string;
+  senderCustomerId: string;
   senderAccount: string;
   sender: string;
   recipient: string;
@@ -19,25 +20,34 @@ type TemplateDraft = {
   active: boolean;
 };
 
-function toDraft(template?: DeliveryTemplate): TemplateDraft {
+/** Customers whose type allows them to be picked as the sender. */
+const isSenderCustomer = (item: ResourceOption) => !item.type || item.type === "寄件人" || item.type === "兩者";
+const isRecipientCustomer = (item: ResourceOption) => !item.type || item.type === "收件人" || item.type === "兩者";
+
+function toDraft(template: DeliveryTemplate | undefined, customers: ResourceOption[]): TemplateDraft {
+  // Older orders stored only a sender name. Link them back to a customer when
+  // the name matches exactly, so editing an old order keeps its sender.
+  const legacySender = template?.sender && !template?.senderAccount
+    ? customers.find((item) => item.name === template.sender && isSenderCustomer(item))?.id
+    : undefined;
   return {
     id: template?.id,
     deliveryId: template?.deliveryId,
     warehouseId: template?.warehouseId ?? "",
     customerId: template?.customerId ?? "",
+    senderCustomerId: template?.senderCustomerId ?? legacySender ?? "",
     senderAccount: template?.senderAccount ?? "",
     sender: template?.sender ?? "",
     recipient: template?.recipient ?? "",
     address: template?.address ?? "",
     items: template?.items ?? [],
-    active: template?.active ?? true,
+    active: true,
   };
 }
 
-export function TemplateEditorDialog({ template, users, currentAccount, warehouses, inventory, customers, onClose, onSave }: {
+export function TemplateEditorDialog({ template, users, warehouses, inventory, customers, onClose, onSave }: {
   template?: DeliveryTemplate;
   users: { account: string; name: string; company: string; active: number }[];
-  currentAccount: string;
   warehouses: ResourceOption[];
   inventory: InventoryItem[];
   customers: ResourceOption[];
@@ -45,7 +55,7 @@ export function TemplateEditorDialog({ template, users, currentAccount, warehous
   onSave: (row: DeliveryTemplate) => Promise<boolean>;
 }) {
   const titleId = useId();
-  const [draft, setDraft] = useState<TemplateDraft>(() => ({ ...toDraft(template), senderAccount: template?.senderAccount ?? currentAccount }));
+  const [draft, setDraft] = useState<TemplateDraft>(() => toDraft(template, customers));
   const recipientFieldId = useId();
   const [manualRecipient, setManualRecipient] = useState(() => Boolean(template?.recipient && !template.customerId));
   const [error, setError] = useState("");
@@ -56,14 +66,18 @@ export function TemplateEditorDialog({ template, users, currentAccount, warehous
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving) return;
-    if (!draft.senderAccount || (!manualRecipient && !draft.customerId) || (manualRecipient && (!draft.recipient.trim() || !draft.address.trim())) || !draft.warehouseId) {
+    // Old orders sent before senders came from the customer list keep their
+    // user account; they stay valid without picking a customer again.
+    const keepLegacySender = !draft.senderCustomerId && Boolean(draft.senderAccount) && Boolean(template);
+    if ((!draft.senderCustomerId && !keepLegacySender) || (!manualRecipient && !draft.customerId) || (manualRecipient && (!draft.recipient.trim() || !draft.address.trim())) || !draft.warehouseId) {
       setError("請填妥寄件人、收件人、地址及倉庫。");
       return;
     }
-    const sender = users.find((user) => user.account === draft.senderAccount);
+    const sender = customers.find((item) => item.id === draft.senderCustomerId);
+    const legacySender = keepLegacySender ? users.find((user) => user.account === draft.senderAccount) : undefined;
     const customer = customers.find((item) => item.id === draft.customerId);
-    if (!sender || (!manualRecipient && !customer)) {
-      setError("所選使用者或客戶已不存在，請重新選擇。");
+    if ((!sender && !legacySender) || (!manualRecipient && !customer)) {
+      setError("所選寄件人或客戶已不存在，請重新選擇。");
       return;
     }
     setError("");
@@ -75,15 +89,16 @@ export function TemplateEditorDialog({ template, users, currentAccount, warehous
       warehouseId: draft.warehouseId,
       inventoryIds: draft.items.map((item) => (item as DeliveryItem & { inventoryId?: string }).inventoryId).filter((id): id is string => Boolean(id)),
       customerId: manualRecipient ? undefined : customer?.id,
-      sender: sender.company ? `${sender.name}（${sender.company}）` : sender.name,
-      senderAccount: sender.account,
+      senderCustomerId: sender?.id,
+      sender: sender ? sender.name : template?.sender ?? "",
+      senderAccount: legacySender?.account,
       recipient: manualRecipient ? draft.recipient.trim() : customer?.name ?? "",
       address: manualRecipient ? draft.address.trim() : customer?.address ?? "",
       items: draft.items,
       defaultDriver: "",
       defaultVehicleId: undefined,
       defaultTime: "",
-      active: draft.active,
+      active: true,
       createdAt: template?.createdAt ?? timestamp,
       updatedAt: timestamp,
     };
@@ -92,13 +107,13 @@ export function TemplateEditorDialog({ template, users, currentAccount, warehous
     if (!ok) setError("儲存失敗，請檢查網絡後重試。");
   }
 
-  const availableInventory = draft.warehouseId
-    ? inventory.filter((item) => {
-        const warehouse = warehouses.find((entry) => entry.id === draft.warehouseId);
-        return warehouse && (item.warehouse === warehouse.id || item.warehouse === warehouse.name);
-      })
+  const selectedWarehouse = warehouses.find((entry) => entry.id === draft.warehouseId);
+  const availableInventory = selectedWarehouse
+    ? inventory.filter((item) => item.warehouse === selectedWarehouse.id || item.warehouse === selectedWarehouse.name)
     : [];
   const inventoryIds = draft.items.map((item) => (item as DeliveryItem & { inventoryId?: string }).inventoryId).filter((id): id is string => Boolean(id));
+  const senderCustomers = customers.filter(isSenderCustomer);
+  const recipientCustomers = customers.filter(isRecipientCustomer);
 
   return <div className="console-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) onClose(); }}>
     <section className="console-modal" role="dialog" aria-modal="true" aria-labelledby={titleId} data-testid="template-dialog">
@@ -107,10 +122,13 @@ export function TemplateEditorDialog({ template, users, currentAccount, warehous
         <div className="create-form-grid">
           <fieldset>
             <legend>寄件人</legend>
-            <label>選擇使用者<Select value={draft.senderAccount} onValueChange={(account) => {
-              const user = users.find((item) => item.account === account);
-              update({ senderAccount: account ?? "", sender: user ? (user.company ? `${user.name}（${user.company}）` : user.name) : "" });
-            }}><SelectTrigger aria-label="選擇寄件人" data-testid="template-sender"><SelectValue placeholder="請選擇寄件人" /></SelectTrigger><SelectContent>{users.filter((user) => user.active).map((user) => <SelectItem key={user.account} value={user.account}>{user.name}{user.company ? ` · ${user.company}` : ""}</SelectItem>)}</SelectContent></Select></label>
+            <label>選擇寄件人<Select value={draft.senderCustomerId} onValueChange={(customerId) => {
+              const customer = customers.find((item) => item.id === customerId);
+              update({ senderCustomerId: customerId ?? "", senderAccount: "", sender: customer?.name ?? "" });
+            }}><SelectTrigger aria-label="選擇寄件人" data-testid="template-sender"><SelectValue placeholder="請選擇寄件人">{customers.find((item) => item.id === draft.senderCustomerId)?.name}</SelectValue></SelectTrigger><SelectContent>{senderCustomers.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}{item.phone ? ` · ${item.phone}` : ""}</SelectItem>)}</SelectContent></Select></label>
+            {senderCustomers.length === 0 && <p className={styles.assignHint}>尚未有可用的寄件客戶，請先到「客戶」頁新增客戶（類型：寄件人或兩者）。</p>}
+            {!draft.senderCustomerId && draft.senderAccount && template && <p className={styles.assignHint}>此訂單原有寄件人「{draft.sender}」；不重新選擇時會保留原有寄件人。</p>}
+            {!draft.senderCustomerId && draft.sender && !draft.senderAccount && <p className={styles.assignHint}>此訂單原有寄件人「{draft.sender}」，請重新選擇寄件人。</p>}
           </fieldset>
           <fieldset>
             <legend>收件人</legend>
@@ -137,8 +155,8 @@ export function TemplateEditorDialog({ template, users, currentAccount, warehous
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="__choose_customer__" disabled>請選擇客戶</SelectItem>
-                    {customers.length > 0 && <SelectSeparator />}
-                    {customers.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}
+                    {recipientCustomers.length > 0 && <SelectSeparator />}
+                    {recipientCustomers.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}
                   </SelectContent>
                 </Select>
               )}
@@ -154,6 +172,12 @@ export function TemplateEditorDialog({ template, users, currentAccount, warehous
           <fieldset>
             <legend>貨品</legend>
             <label>先選擇倉庫<Select value={draft.warehouseId} onValueChange={(warehouseId) => update({ warehouseId: warehouseId ?? "", items: [] })}><SelectTrigger aria-label="先選擇倉庫"><SelectValue placeholder="請選擇倉庫" /></SelectTrigger><SelectContent>{warehouses.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent></Select></label>
+            {selectedWarehouse && (
+              <label>倉庫地址
+                <input readOnly value={selectedWarehouse.address?.trim() ?? ""}
+                  placeholder="此倉庫尚未設定地址" data-testid="template-warehouse-address" />
+              </label>
+            )}
             <label>倉庫內庫存<Select multiple value={inventoryIds} onValueChange={(ids) => update({ items: ids.flatMap((id) => {
               const stock = availableInventory.find((item) => item.id === id);
               const existing = draft.items.find((item) => (item as DeliveryItem & { inventoryId?: string }).inventoryId === id);
@@ -165,7 +189,7 @@ export function TemplateEditorDialog({ template, users, currentAccount, warehous
               const stock = availableInventory.find((item) => item.id === stockId);
               if (!stock) return null;
               const available = Math.max(0, (stock.quantity ?? 0) - (stock.reserved ?? 0));
-              return <article key={stock.id}><div className="template-inventory-detail-heading"><strong>{stock.name}</strong><button type="button" aria-label={`移除${stock.name}`} onClick={() => update({ items: draft.items.filter((item) => (item as DeliveryItem & { inventoryId?: string }).inventoryId !== stock.id) })}>移除</button></div><dl><div><dt>SKU</dt><dd>{stock.sku || "未設定"}</dd></div><div><dt>倉庫</dt><dd>{warehouses.find((item) => item.id === draft.warehouseId)?.name ?? "—"}</dd></div><div><dt>貨品類型</dt><dd>{stock.type || "未分類"}</dd></div><div><dt>現有庫存</dt><dd>{stock.quantity ?? 0} {stock.unit ?? "件"}</dd></div><div><dt>可用庫存</dt><dd>{available} {stock.unit ?? "件"}</dd></div></dl><label>訂購數量<input type="number" min="1" max={available || undefined} value={line.quantity} onChange={(event) => { const quantity = Math.max(1, Number(event.target.value) || 1); update({ items: draft.items.map((item) => (item as DeliveryItem & { inventoryId?: string }).inventoryId === stock.id ? { ...item, quantity } : item) }); }} /></label></article>;
+              return <article key={stock.id}><div className="template-inventory-detail-heading"><strong>{stock.name}</strong><button type="button" aria-label={`移除${stock.name}`} onClick={() => update({ items: draft.items.filter((item) => (item as DeliveryItem & { inventoryId?: string }).inventoryId !== stock.id) })}>移除</button></div><dl><div><dt>SKU</dt><dd>{stock.sku || "未設定"}</dd></div><div><dt>倉庫</dt><dd>{selectedWarehouse?.name ?? "—"}</dd></div><div><dt>貨品類型</dt><dd>{stock.type || "未分類"}</dd></div><div><dt>現有庫存</dt><dd>{stock.quantity ?? 0} {stock.unit ?? "件"}</dd></div><div><dt>可用庫存</dt><dd>{available} {stock.unit ?? "件"}</dd></div></dl><label>訂購數量<input type="number" min="1" max={available || undefined} value={line.quantity} onChange={(event) => { const quantity = Math.max(1, Number(event.target.value) || 1); update({ items: draft.items.map((item) => (item as DeliveryItem & { inventoryId?: string }).inventoryId === stock.id ? { ...item, quantity } : item) }); }} /></label></article>;
             })}</div></section>}
           </fieldset>
         </div>

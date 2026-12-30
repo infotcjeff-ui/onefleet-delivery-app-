@@ -184,9 +184,9 @@ function requestIdOf(body: Record<string, unknown>): string | null {
 
 function createVehicle(db: Database, body: Record<string, unknown>): FleetRow {
   const { fields, json } = flatten(body, VEHICLE_WRITABLE);
-  const tenantId = asText(fields.tenantId);
-  if (!tenantId) badRequest('請選擇所屬機構。', 'tenantId');
-  tenantName(db, tenantId);
+  const firstTenant = db.prepare('SELECT id FROM tenants ORDER BY name LIMIT 1').get() as { id?: string } | undefined;
+  const tenantId = asText(fields.tenantId) ?? firstTenant?.id ?? '';
+  if (tenantId) tenantName(db, tenantId);
   const plate = asText(fields.licensePlate)?.toUpperCase();
   if (!plate) badRequest('請輸入車牌號碼。', 'licensePlate');
   if (!asText(fields.make)) badRequest('請輸入品牌。', 'make');
@@ -212,8 +212,7 @@ function patchVehicle(db: Database, id: string, body: Record<string, unknown>): 
   const { fields, json } = flatten(body, VEHICLE_WRITABLE);
   if ('tenantId' in fields) {
     const tenantId = asText(fields.tenantId);
-    if (!tenantId) badRequest('請選擇所屬機構。', 'tenantId');
-    tenantName(db, tenantId);
+    if (tenantId) tenantName(db, tenantId);
   }
   if ('licensePlate' in fields) {
     const plate = asText(fields.licensePlate)?.toUpperCase();

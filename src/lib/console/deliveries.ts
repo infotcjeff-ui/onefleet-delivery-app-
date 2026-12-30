@@ -8,6 +8,7 @@ export type DeliveryTemplate = {
   warehouseId?: string;
   inventoryIds?: string[];
   customerId?: string;
+  senderCustomerId?: string;
   sender: string;
   senderAccount?: string;
   recipient: string;
@@ -22,6 +23,9 @@ export type DeliveryTemplate = {
 };
 
 export type DailyDispatch = {
+  stopSequence?: number;
+  estimatedArrival?: string;
+  routePoint?: [number, number];
   warehouseId?: string;
   notes?: string;
   pickupAddress?: string;
@@ -165,27 +169,24 @@ export function saveDispatchData(templates: DeliveryTemplate[], dailyDispatches:
   }
 }
 
-export function ensureTrackingTestDispatch(id: string) {
-  const number = "DSP-2026-122201-TST";
-  if (process.env.NODE_ENV !== "development" || id.trim().toUpperCase() !== number) return;
-  const stored = JSON.parse(localStorage.getItem(DAILY_DISPATCHES_KEY) ?? "[]");
-  const masters = JSON.parse(localStorage.getItem(DELIVERY_TEMPLATES_KEY) ?? "[]");
-  if (!Array.isArray(stored) || !Array.isArray(masters)) throw new Error("派單資料格式錯誤");
-  if (stored.some((row) => row?.id === number)) return;
-  const timestamp = new Date().toISOString();
-  const row: DailyDispatch = {
-    id: number, templateId: `TPL-${number}`, dispatchDate: "2026-12-22",
-    sender: "葵涌測試倉庫", recipient: "測試收件人", address: "九龍觀塘開源道測試收貨點",
-    items: [{ name: "測試包裹", quantity: 1, unit: "件" }],
-    driver: "測試司機", time: "16:00", status: "已取貨",
-    createdAt: timestamp, updatedAt: timestamp,
-  };
-  const template: DeliveryTemplate = {
-    id: row.templateId, sender: row.sender, recipient: row.recipient, address: row.address,
-    items: row.items, defaultDriver: row.driver, defaultTime: row.time, active: false,
-    createdAt: timestamp, updatedAt: timestamp,
-  };
-  saveDispatchData(masters.some((item) => item?.id === template.id) ? masters : [template, ...masters], [row, ...stored]);
+export const TRACKING_DEMO_ID = "DSP-2026-122201-TST";
+const TRACKING_DEMO_POINTS = [
+  { time: '09:29:30', address: "葵涌貨櫃碼頭路測試區", latitude: 22.3654, longitude: 114.1268 },
+  { time: '09:44:45', address: "荔枝角長沙灣道測試路段", latitude: 22.3378, longitude: 114.1486 },
+  { time: '09:52:30', address: "旺角彌敦道測試路段", latitude: 22.3193, longitude: 114.1694 },
+  { time: '10:03:00', address: "九龍城太子道東測試路段", latitude: 22.3288, longitude: 114.1902 },
+  { time: '10:18:30', address: "觀塘偉業街測試路段", latitude: 22.3117, longitude: 114.2215 },
+  { time: '10:19:45', address: "觀塘開源道測試收貨點附近", latitude: 22.3094, longitude: 114.2241 },
+] as const;
+
+export function readTrackingDemoPoints(id: string) {
+  if (process.env.NODE_ENV !== "development" || id !== TRACKING_DEMO_ID) return null;
+  return TRACKING_DEMO_POINTS.map(({ time, address, latitude, longitude }) => ({
+    latitude,
+    longitude,
+    address,
+    timestamp: new Date(`2026-12-29T${time}+08:00`).toISOString(),
+  }));
 }
 
 export function readDeliveries(): LegacyDelivery[] {

@@ -15,10 +15,12 @@
   --color-delivery-active: #eff6ff;
   --color-delivery-ring: #7dd3fc;
   --color-delivery-current: #3b82f6;
+  --color-delivery-unassigned: #f59e0b;
   --color-delivery-done: #10b981;
   --color-delivery-pending: #9ca3af;
   --color-delivery-package: #d97706;
   --color-scrim: #000;
+  --color-glass-dark: #171717;
   --shadow-delivery: 0 8px 28px -4px rgb(14 165 233 / .5);
   --text-stage: 10px;
   --color-background: #f8fafc;

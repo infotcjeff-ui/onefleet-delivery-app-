@@ -10,6 +10,8 @@ export type Supplement = { at: string; text: string; image?: string };
 export type Detail = Job & { driverName?: string; driverPhone?: string; trackingNumber?: string; track?: Point[]; events: Partial<Record<Stage, Proof>>; last?: Proof; comments: Supplement[] };
 export const hkDate = (date: Date) => date.toLocaleDateString('sv-SE', { timeZone: 'Asia/Hong_Kong' });
 
+export const isPastDelivery = (job: Job) => job.dispatchDate < hkDate(new Date());
+
 export async function dispatchRequest<T>(id = '', body?: unknown): Promise<T> {
   const response = await fetch('/api/driver-dispatch' + (id ? '?id=' + encodeURIComponent(id) : ''), {
     cache: 'no-store', ...(body ? { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) } : {})

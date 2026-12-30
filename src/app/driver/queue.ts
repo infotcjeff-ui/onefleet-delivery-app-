@@ -1,4 +1,4 @@
-import type { Detail, Point } from '@/lib/driver-flow';
+import { hkDate, type Detail, type Point } from '@/lib/driver-flow';
 
 export type ProofSource = 'camera' | 'album';
 export type ProofReceipt = 'refused' | 'unattended' | 'agent';
@@ -26,6 +26,7 @@ export type QueuedProof = ProofPayload & {
   /** IndexedDB auto-increment key: the durable, ordered replay order. */
   seq: number;
   jobId: string;
+  dispatchDate?: string;
   attempts: number;
   error?: string;
 };
@@ -116,10 +117,10 @@ export async function entries(account: string, jobId?: string): Promise<QueuedPr
  * Durably stores one proof event and resolves only once IndexedDB has
  * committed it, so the UI may advance afterwards even when offline.
  */
-export async function enqueue(account: string, jobId: string, payload: ProofPayload): Promise<QueuedProof> {
+export async function enqueue(account: string, jobId: string, payload: ProofPayload, dispatchDate?: string): Promise<QueuedProof> {
   const db = await openDb(account);
   const tx = db.transaction(STORE, 'readwrite');
-  const row = { ...payload, eventId: payload.eventId || newEventId(), submittedAt: payload.submittedAt || new Date().toISOString(), jobId, attempts: 0 };
+  const row = { ...payload, eventId: payload.eventId || newEventId(), submittedAt: payload.submittedAt || new Date().toISOString(), jobId, dispatchDate, attempts: 0 };
   const committed = done(tx);
   committed.catch(() => {});
   const seq = await request(tx.objectStore(STORE).add(row) as IDBRequest<IDBValidKey>);
@@ -191,6 +192,12 @@ export function drain(account: string, onSynced?: (job: Detail, row: QueuedProof
         if (!online) break;
         const row = rows.find(item => !blocked.has(item.jobId));
         if (!row) break;
+        if (row.dispatchDate && row.dispatchDate < hkDate(new Date())) {
+          lastError = '過往配送單只可查看，未同步的紀錄仍保留在此裝置。';
+          blocked.add(row.jobId);
+          if (row.error !== lastError) await markFailed(account, row, lastError);
+          continue;
+        }
         try {
           const response = await fetch('/api/driver-dispatch?id=' + encodeURIComponent(row.jobId), {
             method: 'POST',

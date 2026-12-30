@@ -19,9 +19,9 @@ export class InputError extends Error {}
 function origin(value: string) {
   try {
     const u = new URL(value);
-    if (u.protocol === 'https:' && !u.username && !u.password && !u.search && !u.hash && u.pathname === '/') return u.origin;
+    if (u.protocol === 'https:' && !u.username && !u.password) return u.origin;
   } catch {}
-  throw new InputError('請輸入 HTTPS 主機網址，不含路徑或登入資料。');
+  throw new InputError('請輸入有效的 HTTPS 網址。');
 }
 function parsePort(value: unknown) {
   if (typeof value !== 'string' || !/^\d{1,5}$/.test(value) || Number(value) < 1 || Number(value) > 65535) {
@@ -81,31 +81,53 @@ export async function gpsSession() {
   const { baseUrl, account, password } = gpsConfig();
   if (!account || !password) throw new Error('請先設定 808GPS 帳戶及密碼。');
   const host = origin(baseUrl);
+  if (sessionCache && sessionCache.baseUrl === host && sessionCache.account === account && sessionCache.password === password && Date.now() < sessionCache.expiresAt) {
+    return { baseUrl: sessionCache.baseUrl, jsession: sessionCache.jsession };
+  }
   const response = await fetch(`${host}/StandardApiAction_login.action`, {
     method: 'POST', body: new URLSearchParams({ account, password }), redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000),
   });
   if (!response.ok) throw new Error('808GPS 登入請求失敗。');
   const data = await response.json();
-  if (data.result !== 0 || !data.jsession) throw new Error('808GPS 登入失敗，請檢查帳戶設定。');
-  return { baseUrl: host, jsession: String(data.jsession) };
+  if (data.result !== 0 || !data.jsession) throw new Error(`808GPS 登入失敗（代碼 ${String(data.result ?? '未知')}），請檢查帳戶設定。`);
+  const jsession = String(data.jsession);
+  sessionCache = { baseUrl: host, account, password, jsession, expiresAt: Date.now() + 5 * 60_000 };
+  return { baseUrl: host, jsession };
 }
 
 export type GpsVehicleLocation = { plate: string; latitude: number; longitude: number; timestamp: number | null; address: string };
 
+let sessionCache: { baseUrl: string; account: string; password: string; jsession: string; expiresAt: number } | undefined;
+let locationsCache: { value: GpsVehicleLocation[]; at: number } | undefined;
+let locationsInflight: Promise<GpsVehicleLocation[]> | undefined;
+const LOCATIONS_TTL = 10_000;
+
 /** Latest reported position of every vehicle known to 808GPS. Callers must narrow it before exposing anything. */
 export async function gpsVehicleLocations(): Promise<GpsVehicleLocation[]> {
-  const { baseUrl, jsession } = await gpsSession();
-  const url = new URL('/StandardApiAction_vehicleStatus.action', baseUrl);
-  url.searchParams.set('jsession', jsession);
-  url.searchParams.set('toMap', '1');
-  const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
-  if (!response.ok) throw new Error('808GPS 位置查詢失敗。');
-  const data = await response.json() as { result?: number; infos?: Array<{ vi?: string | number; tm?: number; jd?: number; wd?: number; pos?: string }> };
-  if (data.result !== 0) throw new Error('808GPS 回傳位置查詢錯誤。');
-  return (data.infos ?? []).flatMap((row) => {
-    const longitude = Number(row.jd) / 1000000;
-    const latitude = Number(row.wd) / 1000000;
-    if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return [];
-    return [{ plate: String(row.vi ?? ''), latitude, longitude, timestamp: typeof row.tm === 'number' ? row.tm : null, address: String(row.pos ?? '') }];
-  });
+  if (locationsCache && Date.now() - locationsCache.at < LOCATIONS_TTL) return locationsCache.value;
+  if (locationsInflight) return locationsInflight;
+  const request = (async () => {
+    const { baseUrl, jsession } = await gpsSession();
+    const url = new URL('/StandardApiAction_vehicleStatus.action', baseUrl);
+    url.searchParams.set('jsession', jsession);
+    url.searchParams.set('toMap', '1');
+    const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
+    if (!response.ok) throw new Error('808GPS 位置查詢失敗。');
+    const data = await response.json() as { result?: number; infos?: Array<{ vi?: string | number; tm?: number; jd?: number; wd?: number; pos?: string }> };
+    if (data.result !== 0) {
+      // An expired jsession should not be reused; force a fresh login next time.
+      sessionCache = undefined;
+      throw new Error('808GPS 回傳位置查詢錯誤。');
+    }
+    const value = (data.infos ?? []).flatMap((row) => {
+      const longitude = Number(row.jd) / 1000000;
+      const latitude = Number(row.wd) / 1000000;
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return [];
+      return [{ plate: String(row.vi ?? ''), latitude, longitude, timestamp: typeof row.tm === 'number' ? row.tm : null, address: String(row.pos ?? '') }];
+    });
+    locationsCache = { value, at: Date.now() };
+    return value;
+  })().finally(() => { locationsInflight = undefined; });
+  locationsInflight = request;
+  return request;
 }

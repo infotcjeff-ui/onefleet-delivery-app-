@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { DAILY_DISPATCHES_KEY, DELIVERY_TEMPLATES_KEY, type DailyDispatch, type DeliveryTemplate } from "@/lib/console/deliveries";
 import type { FleetVehicle } from "@/lib/console/vehicles";
 import { dispatchRequest, type Detail, type Job } from "@/lib/driver-flow";
+import { cachedJson, invalidateCache, peekCached, setCached } from "@/lib/console/client-cache";
 
 /**
  * Client-side bridge between the dispatch server (source of truth) and the
@@ -114,8 +115,11 @@ export function forgetLocalRows(ids: string[]) {
   window.dispatchEvent(new CustomEvent("onefleet:deliveries-updated", { detail: { key: DAILY_DISPATCHES_KEY } }));
 }
 
+const DISPATCH_KEY = "dispatch:jobs";
+const DISPATCH_TTL = 15_000;
+
 export function fetchDispatchRows() {
-  return dispatchRequest<{ jobs: DispatchJob[] }>();
+  return cachedJson(DISPATCH_KEY, () => dispatchRequest<{ jobs: DispatchJob[] }>(), DISPATCH_TTL);
 }
 
 export function fetchDispatchDetail(id: string) {
@@ -127,6 +131,7 @@ export function fetchDispatchDetail(id: string) {
  * `legacy` is reserved for an explicit import of local-only rows.
  */
 export function pushDispatchRows(rows: DispatchRecord[], legacy = false) {
+  invalidateCache("dispatch:");
   return dispatchRequest<{ ok?: boolean }>("", legacy ? { rows, legacy: true } : { rows });
 }
 
@@ -140,13 +145,21 @@ export function vehicleDispatchFields(vehicle?: FleetVehicle | null) {
  * legacy local rows are merged as local-only, and the feed polls quietly.
  */
 export function useDispatchFeed(pollMs = 15000) {
-  const [rows, setRows] = useState<DispatchRecord[]>([]);
-  const [serverRows, setServerRows] = useState<DispatchRecord[]>([]);
+  const [rows, setRows] = useState<DispatchRecord[]>(() => {
+    const hit = peekCached<{ jobs: DispatchJob[] }>(DISPATCH_KEY, DISPATCH_TTL);
+    return hit ? mergeDispatchRows(hit.jobs as DispatchRecord[], readLocalRows()) : [];
+  });
+  const [serverRows, setServerRows] = useState<DispatchRecord[]>(() => {
+    const hit = peekCached<{ jobs: DispatchJob[] }>(DISPATCH_KEY, DISPATCH_TTL);
+    return hit ? (hit.jobs as DispatchRecord[]) : [];
+  });
   const [message, setMessage] = useState("");
-  const [ready, setReady] = useState(false);
-  const refresh = useCallback(async () => {
+  const [ready, setReady] = useState(() => peekCached<{ jobs: DispatchJob[] }>(DISPATCH_KEY, DISPATCH_TTL) !== undefined);
+  const refresh = useCallback(async (force = true) => {
     try {
-      const { jobs } = await fetchDispatchRows();
+      const { jobs } = force
+        ? await cachedJson(DISPATCH_KEY, () => dispatchRequest<{ jobs: DispatchJob[] }>(), DISPATCH_TTL, true)
+        : await fetchDispatchRows();
       const next = jobs as DispatchRecord[];
       setServerRows(next);
       setRows(mergeDispatchRows(next, readLocalRows()));
@@ -159,10 +172,10 @@ export function useDispatchFeed(pollMs = 15000) {
     }
   }, []);
   useEffect(() => {
-    void refresh();
-    const timer = window.setInterval(() => { if (!document.hidden) void refresh(); }, pollMs);
-    const onFocus = () => void refresh();
-    const onStorage = () => void refresh();
+    void refresh(false);
+    const timer = window.setInterval(() => { if (!document.hidden) void refresh(true); }, pollMs);
+    const onFocus = () => void refresh(true);
+    const onStorage = () => void refresh(false);
     window.addEventListener("focus", onFocus);
     window.addEventListener("storage", onStorage);
     return () => {

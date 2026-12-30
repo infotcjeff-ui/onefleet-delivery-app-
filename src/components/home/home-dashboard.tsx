@@ -2,14 +2,20 @@
 
 import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState } from 'react';
-import { Search, Truck, X } from 'lucide-react';
+import { Search, Truck, X, ClipboardList, PackageCheck, CircleAlert } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardTitle } from '@/components/ui/card';
+import { EmptyState } from '@/components/shared/empty-state';
+import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { loadFleet, type FleetVehicle } from '@/lib/console/vehicles';
-import { DISPATCH_STATUSES, dispatchStatusClass, fetchDispatchDetail, isCompletedStatus, isPendingStatus, isTransitStatus, mergeDispatchRows, podEvidence, readLocalRows, type DispatchDetail, type DispatchRecord } from '@/lib/console/dispatch-sync';
+import { DISPATCH_STATUSES, fetchDispatchDetail, isCompletedStatus, isPendingStatus, isTransitStatus, mergeDispatchRows, podEvidence, readLocalRows, type DispatchDetail, type DispatchRecord } from '@/lib/console/dispatch-sync';
 import { dispatchRequest } from '@/lib/driver-flow';
 import type { Location, Vehicle } from './home-map';
 import s from './home.module.css';
 
-const HomeMap = dynamic(() => import('./home-map'), { ssr: false, loading: () => <p className={s.empty}>載入香港地圖…</p> });
+const HomeMap = dynamic(() => import('./home-map'), { ssr: false, loading: () => <p className={s.empty} role="status">載入香港地圖…</p> });
 type Row = DispatchRecord;
 const normalize = (value: string) => value.replace(/\s/g, '').toLowerCase();
 const money = new Intl.NumberFormat('zh-HK', { style: 'currency', currency: 'HKD', currencyDisplay: 'code' });
@@ -24,9 +30,19 @@ function fields(row: Row, vehicle?: FleetVehicle) {
     row.address, quantities(row, '板'), quantities(row, '件'), typeof row.cod === 'number' ? money.format(row.cod) : null, row.status];
 }
 const columns = ['配送單號', '日期', '車牌', '車型', '司機', '起點', '終點', '板數', '件數', 'COD', '狀態'];
+const statusTone = (status: string): 'neutral' | 'info' | 'success' | 'warning' | 'danger' => {
+  if (isCompletedStatus(status)) return 'success';
+  if (status === '已取消') return 'danger';
+  if (isTransitStatus(status) || status === '已取貨') return 'info';
+  if (isPendingStatus(status)) return 'warning';
+  return 'neutral';
+};
 
 function Filter({ label, value, change }: { label: string; value: string; change: (value: string) => void }) {
-  return <label className={s.filter}><Search size={16} /><input type="search" aria-label={label} placeholder={label} value={value} onChange={e => change(e.target.value)} /></label>;
+  return <label className={s.filter}>
+    <Search size={16} aria-hidden="true" />
+    <Input type="search" aria-label={label} placeholder={label} value={value} onChange={e => change(e.target.value)} />
+  </label>;
 }
 
 function Pod({ id, vehicle, close }: { id: string; vehicle?: FleetVehicle; close: () => void }) {
@@ -42,7 +58,7 @@ function Pod({ id, vehicle, close }: { id: string; vehicle?: FleetVehicle; close
   const evidence = podEvidence(detail);
   const images: [string, string | undefined][] = [['取貨照片', evidence.pickup], ['卸貨照片', evidence.completion], ['收貨人簽名', evidence.signature]];
   return <dialog className={s.pod} ref={dialog} onClose={close} aria-label="電子簽收單">
-    <div className={s.heading}><h2>電子簽收單 POD</h2><button aria-label="關閉" onClick={() => dialog.current?.close()}><X size={20} /></button></div>
+    <div className={s.heading}><CardTitle>電子簽收單 POD</CardTitle><Button variant="ghost" size="sm" aria-label="關閉" onClick={() => dialog.current?.close()}><X size={20} aria-hidden="true" /></Button></div>
     {!detail && !error && <p>載入簽收資料…</p>}
     {error && <p role="alert">{error}</p>}
     {detail && <>
@@ -144,30 +160,37 @@ export default function HomeDashboard({ ordersOnly = false }: { ordersOnly?: boo
             <Truck size={19} /><span><strong>{v.plate}</strong> {[v.type, v.driver].filter(Boolean).join(' · ')}
               <small>{v.location ? v.location.address || '已定位' : '未定位'}</small></span>
           </button>)}
-          {(fleetMessage || !visible.length) && <p className={s.empty}>{fleetMessage || (vehicleQuery ? '找不到相符車輛' : '暫無車輛')}</p>}
+          {fleetMessage && <p className={s.empty} role="status">{fleetMessage}</p>}
+          {!fleetMessage && !visible.length && <EmptyState icon={Truck} title={vehicleQuery ? '找不到相符車輛' : '暫無車輛'} />}
         </div>
       </section>
     </div>}
-    <section className={s.card}>
-      <div className={s.heading}><h2>配送單列表</h2><Filter label="搜尋配送單" value={query} change={setQuery} /></div>
+    <Card className={s.orderCard} aria-label="配送單列表">
+      <div className={s.heading}><CardTitle>配送單列表</CardTitle><Filter label="搜尋配送單" value={query} change={setQuery} /></div>
       <div className={s.periods} role="group" aria-label="配送篩選">
-        {ordersOnly && <><button type="button" aria-pressed={period === 'today'} onClick={() => setPeriod('today')}>今天</button>
-        <button type="button" aria-pressed={period === 'past'} onClick={() => setPeriod('past')}>過往</button></>}
-        <span aria-live="polite">待處理 {stats.pending} · 運送中 {stats.transit} · 待簽收 {rows.filter(row => row.status === '已送達').length} · 已簽收 {stats.done}</span>
-        <select aria-label="狀態篩選" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
-          {DISPATCH_STATUSES.map(status => <option key={status} value={status}>{status}</option>)}
-        </select>
+        {ordersOnly && <><Button size="sm" variant={period === 'today' ? 'outline' : 'ghost'} aria-pressed={period === 'today'} onClick={() => setPeriod('today')}>今天</Button>
+        <Button size="sm" variant={period === 'past' ? 'outline' : 'ghost'} aria-pressed={period === 'past'} onClick={() => setPeriod('past')}>過往</Button></>}
+        <div className={s.stats} aria-live="polite">
+          <Badge tone="warning">待處理 {stats.pending}</Badge>
+          <Badge tone="info">運送中 {stats.transit}</Badge>
+          <Badge tone="neutral">待簽收 {rows.filter(row => row.status === '已送達').length}</Badge>
+          <Badge tone="success">已簽收 {stats.done}</Badge>
+        </div>
+        <Select value={statusFilter} onValueChange={value => setStatusFilter(typeof value === 'string' ? value : '全部')}>
+          <SelectTrigger aria-label="狀態篩選"><SelectValue /></SelectTrigger>
+          <SelectContent>{DISPATCH_STATUSES.map(status => <SelectItem key={status} value={status}>{status}</SelectItem>)}</SelectContent>
+        </Select>
       </div>
-      {message && <p className={s.warning}>{message}</p>}
+      {message && <p className={s.warning} role="status"><CircleAlert size={15} aria-hidden="true" />{message}</p>}
       <div className={s.scroll}><table>
         <thead><tr>{[...columns, 'POD'].map(title => <th key={title}>{title}</th>)}</tr></thead>
         <tbody>{orders.map(row => <tr key={row.id}>
-          {fields(row, byId.get(row.vehicleId ?? '')).map((value, i) => <td key={columns[i]}>{i === columns.length - 1 ? <span className={`status-pill ${dispatchStatusClass(row.status)}`}>{value ?? '—'}</span> : value ?? '—'}</td>)}
-          <td>{isCompletedStatus(row.status) ? (admin ? <button onClick={() => setPodId(row.id)}>查看</button> : '僅管理員可查看') : '—'}</td>
+          {fields(row, byId.get(row.vehicleId ?? '')).map((value, i) => <td key={columns[i]}>{i === columns.length - 1 ? <Badge tone={statusTone(row.status)}>{value ?? '—'}</Badge> : value ?? '—'}</td>)}
+          <td>{isCompletedStatus(row.status) ? (admin ? <Button size="sm" variant="outline" onClick={() => setPodId(row.id)}>查看</Button> : '僅管理員可查看') : '—'}</td>
         </tr>)}</tbody>
       </table></div>
-      {!orders.length && !message && <p className={s.empty}>{query || statusFilter !== '全部' ? '找不到相符配送單' : '暫無配送單'}</p>}
-    </section>
+      {!orders.length && !message && <EmptyState icon={query || statusFilter !== '全部' ? ClipboardList : PackageCheck} title={query || statusFilter !== '全部' ? '找不到相符配送單' : '暫無配送單'} description={query || statusFilter !== '全部' ? '請調整搜尋文字或狀態篩選。' : '目前沒有可顯示的配送單。'} />}
+    </Card>
     {podId && <Pod id={podId} vehicle={byId.get(rows.find(row => row.id === podId)?.vehicleId ?? '')} close={() => setPodId(undefined)} />}
   </div>;
 }

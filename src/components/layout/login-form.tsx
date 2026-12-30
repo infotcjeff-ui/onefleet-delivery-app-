@@ -6,6 +6,7 @@ import { Truck } from "lucide-react";
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
+import { clearClientSession } from "@/lib/auth-session-client";
 
 export function LoginForm({ audience }: { audience: "admin" | "driver" }) {
   const [showPassword, setShowPassword] = useState(false);
@@ -47,6 +48,7 @@ export function LoginForm({ audience }: { audience: "admin" | "driver" }) {
           setError(result.error ?? (isDriver ? "司機帳號或密碼錯誤。" : "管理員帳號或密碼錯誤。"));
           return;
         }
+        clearClientSession();
         router.push(result.redirectTo);
       } catch {
         setLoading(false);

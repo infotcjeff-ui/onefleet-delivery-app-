@@ -1,6 +1,8 @@
 .tracking-page {
   --line: #e2e8f0;
   --muted: #60718a;
+  --ink: #12294b;
+  --card: #fff;
   --accent: #1863cf;
   --pad: clamp(18px, 4vw, 32px);
   min-height: 100dvh;
@@ -46,7 +48,7 @@
   color: var(--accent);
   font-weight: 600;
 }
-.tracking-status.complete, .tracking-location-title .location-fresh { background: #e4f8ef; color: #087653; }
+.tracking-status.complete { background: #e4f8ef; color: #087653; }
 .tracking-status.moving { background: #e0f7ff; color: #036785; }
 .tracking-status.cancelled { background: #f1f5f9; color: #60718a; }
 .tracking-cancelled h2 { margin: 0; font-size: 17px; color: #334155; }
@@ -126,9 +128,27 @@
 .tracking-location-section { border-left: 1px solid var(--line); }
 .tracking-location-title span { padding: 4px 10px; font-size: 12px; }
 .tracking-location-title .location-muted { background: #f1f5f9; color: var(--muted); }
-.tracking-location, .tracking-location-empty { margin: 16px 0 10px; padding: 22px 16px; background: #f7f9fc; border-radius: 10px; }
+.tracking-location, .tracking-location-empty, .tracking-location-marquee { margin: 16px 0 10px; padding: 14px 16px; background: #f7f9fc; border-radius: 10px; }
 .tracking-location-empty { color: var(--muted); text-align: center; }
-.tracking-location-note { margin: 0; font-size: 12px; }
+.tracking-stop-window { position: relative; display: grid; margin-top: 8px; overflow: hidden; }
+.tracking-stop-window::after {
+  content: "";
+  position: absolute;
+  inset-block: 6px;
+  left: calc(10px + 3.5rem);
+  border-left: 1px solid var(--line);
+  pointer-events: none;
+}
+.tracking-location-stop { min-width: 0; display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; color: var(--muted); filter: blur(.15px); }
+.tracking-location-stop.is-current { background: var(--card); color: var(--ink); filter: none; box-shadow: 0 2px 8px #12345b0d; }
+.tracking-stop-label { color: var(--muted); font-size: .75rem; white-space: nowrap; }
+.tracking-location-stop.is-current .tracking-stop-label { color: var(--accent); font-weight: 600; }
+.tracking-location-stop strong { display: block; overflow-wrap: anywhere; font-size: 13px; font-weight: 500; line-height: 1.45; }
+.tracking-location-stop.is-current strong { font-weight: 600; }
+.tracking-location-stop time { display: block; margin-bottom: 2px; color: var(--muted); font-size: 10px; }
+.tracking-location-stop:not(.is-current) { opacity: .62; }
+@media (prefers-reduced-motion: reduce) { .tracking-location-stop { transition: none; } }
+.tracking-location-note { margin: 0; font-size: 10px; text-align: right; }
 .tracking-pin { float: left; margin-right: 8px; }
 .tracking-proof { flex-wrap: wrap; padding: 20px var(--pad); background: #effbf6; color: #087653; }
 .tracking-signature img { max-width: 160px; max-height: 90px; }

@@ -145,10 +145,10 @@ export function AssignDispatchDialog({ jobs, drivers, vehicles, inventory: catal
         <button type="button" onClick={onClose} aria-label="關閉指派表單" disabled={saving}>×</button>
       </header>
       <form onSubmit={submit} noValidate data-testid="assign-form">
-        <div className={`create-form-grid ${styles.assignFormGrid}`}>
-          <fieldset>
-            <legend>派送安排</legend>
-            <label>司機<span className={styles.requiredMark} aria-hidden="true">＊</span>
+        <div className={styles.assignFormGrid}>
+          <fieldset className={styles.assignPanel}>
+            <legend className={styles.assignLegend}>派送安排</legend>
+            <label className={styles.assignField}><span>司機<span className={styles.requiredMark} aria-hidden="true">＊</span></span>
               <select name="driver" value={driver} onChange={(event) => setDriver(event.target.value)} aria-invalid={Boolean(fieldErrors.driver)} aria-describedby={fieldErrors.driver ? "assign-driver-error" : undefined} required data-testid="assign-driver">
                 <option value="">請選擇司機</option>
                 {activeDrivers.map((name) => <option key={name} value={name}>{name}</option>)}
@@ -156,21 +156,21 @@ export function AssignDispatchDialog({ jobs, drivers, vehicles, inventory: catal
             </label>
             {fieldErrors.driver && <p className={styles.fieldError} id="assign-driver-error" role="alert">{fieldErrors.driver}</p>}
             {!activeDrivers.length && <p className={styles.assignWarning} role="status">目前沒有啟用中的司機，請先到使用者管理啟用司機帳號。</p>}
-            <label>車輛（選填）
+            <label className={styles.assignField}>車輛（選填）
               <select name="vehicleId" value={vehicleId} onChange={(event) => setVehicleId(event.target.value)} data-testid="assign-vehicle">
                 <option value="">不指定車輛</option>
                 {vehicles.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.plate} · {vehicle.model}</option>)}
               </select>
             </label>
             <div className={styles.assignDateTime}>
-              <label>派送日期<input name="dispatchDate" type="date" value={dispatchDate} onChange={(event) => setDispatchDate(event.target.value)} required data-testid="assign-date"/></label>
-              <label>時間<input name="time" type="time" value={time} onChange={(event) => setTime(event.target.value)} required data-testid="assign-time"/></label>
+              <label className={styles.assignField}>派送日期<input name="dispatchDate" type="date" value={dispatchDate} onChange={(event) => setDispatchDate(event.target.value)} required data-testid="assign-date"/></label>
+              <label className={styles.assignField}>時間<input name="time" type="time" value={time} onChange={(event) => setTime(event.target.value)} required data-testid="assign-time"/></label>
             </div>
-            <label>備註（選填）<textarea name="notes" rows={2} value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="例如：管理員備註、特別指示" data-testid="assign-notes"/></label>
+            <label className={styles.assignField}>備註（選填）<textarea name="notes" rows={3} value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="例如：管理員備註、特別指示" data-testid="assign-notes"/></label>
           </fieldset>
 
-          <fieldset>
-            <legend>貨品{isBatch ? ` · ${jobs.length} 張單` : ""}</legend>
+          <fieldset className={styles.assignPanel}>
+            <legend className={styles.assignLegend}>貨品{isBatch ? ` · ${jobs.length} 張單` : ""}</legend>
             {locked && <p className={styles.assignWarning} role="alert"><AlertTriangle size={13}/> 已取貨的派單不可再修改。</p>}
             <div className={styles.assignJobs}>
               {jobs.map((job, index) => {

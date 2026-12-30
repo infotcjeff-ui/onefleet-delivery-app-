@@ -1,5 +1,1 @@
-import DriverList from '../driver-list';
-
-export default function DriverDeliveriesPage() {
-  return <DriverList />;
-}
+export { default } from '../page';

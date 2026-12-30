@@ -1,9 +1,12 @@
 "use client";
 
+import { ConsoleToast } from "@/components/layout/console-toast";
+
 import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AdminConsoleShell } from "@/components/layout/admin-console-shell";
 import { fleetApi, fleetBase, fleetLink, fleetReturn, restoreFleetScroll } from "@/lib/fleet-client";
+import { cachedJson, peekCached } from "@/lib/console/client-cache";
 import { AlertTriangle, ArrowLeft, CheckCircle2, FileText, Loader2, Pencil, Plus, RefreshCw, RotateCcw, Search, Trash2, Truck, X } from "lucide-react";
 import styles from "./list.module.css";
 
@@ -172,7 +175,7 @@ const configs: Record<FleetKind, ListConfig> = {
     kind: "insurance",
     title: "保險",
     shellTitle: "車輛保險",
-    eyebrow: "車輛管理",
+    eyebrow: "車隊管理",
     caption: "查看車隊保單及續保期限",
     endpoint: "/api/fleet/insurance",
     detailBase: "/api/fleet/insurance",
@@ -193,7 +196,7 @@ const configs: Record<FleetKind, ListConfig> = {
     kind: "licence",
     title: "牌簿",
     shellTitle: "車輛牌簿",
-    eyebrow: "車輛管理",
+    eyebrow: "車隊管理",
     caption: "管理車輛牌簿及續牌期限",
     endpoint: "/api/fleet/licence",
     detailBase: "/api/fleet/licence",
@@ -413,7 +416,7 @@ export function FleetList({ kind }: { kind: FleetKind }) {
 
   useEffect(() => {
     let active = true;
-    fleetApi<OptionsResponse>("/api/fleet/options")
+    cachedJson<OptionsResponse>("fleet:options", () => fleetApi<OptionsResponse>("/api/fleet/options"))
       .then((data) => {
         if (!active) return;
         setTenants(Array.isArray(data.tenants) ? data.tenants : []);
@@ -437,27 +440,34 @@ export function FleetList({ kind }: { kind: FleetKind }) {
   }, [filters]);
 
   useEffect(() => {
-    const controller = new AbortController();
     const requestId = ++requestRef.current;
+    const query = buildQuery(filters, PAGE_SIZE);
+    const key = `fleet:list:${meta.endpoint}?${query}`;
+    const apply = (data: ListResponse) => {
+      if (requestRef.current !== requestId) return;
+      setRows(Array.isArray(data.items) ? data.items : []);
+      setTotal(typeof data.total === "number" ? data.total : Array.isArray(data.items) ? data.items.length : 0);
+      setStats(data.stats ?? null);
+      setLoading(false);
+      restoreFleetScroll();
+    };
+    const hit = refresh === 0 ? peekCached<ListResponse>(key) : undefined;
+    if (hit) {
+      apply(hit);
+      return;
+    }
     setLoading(true);
     setError("");
-    fleetApi<ListResponse>(`${meta.endpoint}?${buildQuery(filters, PAGE_SIZE)}`, { signal: controller.signal })
-      .then((data) => {
-        if (requestRef.current !== requestId) return;
-        setRows(Array.isArray(data.items) ? data.items : []);
-        setTotal(typeof data.total === "number" ? data.total : Array.isArray(data.items) ? data.items.length : 0);
-        setStats(data.stats ?? null);
-        setLoading(false);
-        restoreFleetScroll();
-      })
+    cachedJson<ListResponse>(key, () => fleetApi<ListResponse>(`${meta.endpoint}?${query}`), undefined, refresh > 0)
+      .then(apply)
       .catch((err: Error) => {
-        if (controller.signal.aborted || requestRef.current !== requestId) return;
+        if (requestRef.current !== requestId) return;
         setRows([]);
         setTotal(0);
         setError(err.message || "載入失敗，請重試。");
         setLoading(false);
       });
-    return () => controller.abort();
+    // refresh (manual/after mutation) forces a fresh request; otherwise the short cache is reused.
   }, [meta.endpoint, filters, refresh]);
 
   useEffect(() => {
@@ -609,30 +619,15 @@ export function FleetList({ kind }: { kind: FleetKind }) {
   const empty = !loading && !error && rows.length === 0;
 
   return (
-    <AdminConsoleShell title={meta.shellTitle}>
+    <AdminConsoleShell title={meta.shellTitle} eyebrow={meta.eyebrow} subtitle={meta.caption}>
       <section className={`console-page ${styles.page}`}>
-        <div className="console-page-heading">
-          <div>
-            <span className="console-eyebrow">{meta.eyebrow}</span>
-            <h2>{meta.title}</h2>
-            <p>{meta.caption}</p>
-          </div>
-          <div className={styles.headingActions}>
-            <button className="console-button" type="button" onClick={() => setRefresh((value) => value + 1)} disabled={loading}>
-              <RefreshCw size={14} className={loading ? styles.spin : undefined} /> 重新整理
-            </button>
-            <button className="console-button console-button-primary" type="button" onClick={goAdd}>
-              <Plus size={14} /> {meta.addLabel}
-            </button>
-          </div>
+        <div className={`console-page-heading ${styles.pageTools}`}>
+          <button className="console-button" type="button" onClick={() => setRefresh((value) => value + 1)} disabled={loading}>
+            <RefreshCw size={14} className={loading ? styles.spin : undefined} /> 重新整理
+          </button>
         </div>
 
-        {notice ? (
-          <div className={`${styles.notice} ${notice.tone === "success" ? styles.noticeSuccess : styles.noticeError}`} role="status">
-            <span>{notice.text}</span>
-            <button type="button" onClick={() => setNotice(null)} aria-label="關閉提示">×</button>
-          </div>
-        ) : null}
+        {notice && <ConsoleToast {...notice} onDismiss={() => setNotice(null)} />}
 
         <div className="stats-grid resource-stats">
           {statCards.map((card) => (
@@ -663,6 +658,92 @@ export function FleetList({ kind }: { kind: FleetKind }) {
                   <Trash2 size={14} /> 垃圾桶
                 </button>
               )}
+              {kind === "vehicles" && (
+                <>
+                  <button
+                    className="console-button"
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      const makes = [
+                        { make: "Toyota", model: "HiAce", bodyType: "輕型貨車", capacityKg: 1000, grossWeight: 2800 },
+                        { make: "Isuzu", model: "NPR 75", bodyType: "中型貨車", capacityKg: 3500, grossWeight: 7500 },
+                        { make: "Hino", model: "300 Series", bodyType: "密斗貨車", capacityKg: 4000, grossWeight: 8500 },
+                        { make: "Mitsubishi Fuso", model: "Canter", bodyType: "尾板貨車", capacityKg: 3000, grossWeight: 5500 },
+                        { make: "Mercedes-Benz", model: "Sprinter", bodyType: "冷凍貨車", capacityKg: 1500, grossWeight: 3500 },
+                        { make: "Ford", model: "Transit", bodyType: "客貨車", capacityKg: 1200, grossWeight: 3200 },
+                      ];
+                      const colours = ["白色", "銀色", "深灰", "藍色", "紅色"];
+                      const drivers = ["陳大文", "李志豪", "張偉強", "黃家俊", "林浩然", "吳俊傑", "梁文迪", "何嘉朗", "周志明", "鄭宇軒"];
+                      const letters = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+                      const randPlate = () => `${letters[Math.floor(Math.random() * letters.length)]}${letters[Math.floor(Math.random() * letters.length)]} ${Math.floor(1000 + Math.random() * 8999)}`;
+                      const tenantId = tenants[0]?.id;
+                      setBusy(true);
+                      try {
+                        for (let i = 0; i < 10; i++) {
+                          const spec = makes[Math.floor(Math.random() * makes.length)];
+                          const plate = randPlate();
+                          const year = 2019 + Math.floor(Math.random() * 7);
+                          await fleetApi("/api/fleet/vehicles", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              ...(tenantId ? { tenantId } : {}),
+                              licensePlate: plate,
+                              make: spec.make,
+                              model: spec.model,
+                              year,
+                              colour: colours[Math.floor(Math.random() * colours.length)],
+                              bodyType: spec.bodyType,
+                              capacityKg: spec.capacityKg,
+                              grossWeight: spec.grossWeight,
+                              driver: drivers[i % drivers.length],
+                              status: "AVAILABLE",
+                              remarks: "[測試車輛] 系統自動生成",
+                            }),
+                          });
+                        }
+                        setNotice({ tone: "success", text: "已新增 10 輛測試車輛。" });
+                        setRefresh((value) => value + 1);
+                      } catch (err) {
+                        setNotice({ tone: "error", text: err instanceof Error ? err.message : "新增測試車輛失敗。" });
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    <Plus size={14} /> 新增測試車輛
+                  </button>
+                  <button
+                    className="console-button"
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      try {
+                        const list = await fleetApi("/api/fleet/vehicles?limit=500") as { items?: FleetVehicle[]; vehicles?: FleetVehicle[] };
+                        const all = list.items ?? list.vehicles ?? [];
+                        const targets = all.filter((v) => v.remarks?.includes("[測試車輛]"));
+                        if (!targets.length) { setNotice({ tone: "error", text: "目前沒有可刪除的測試車輛。" }); return; }
+                        for (const v of targets) {
+                          await fleetApi(`/api/fleet/vehicles/${encodeURIComponent(v.id)}`, { method: "DELETE" });
+                        }
+                        setNotice({ tone: "success", text: `已刪除 ${targets.length} 輛測試車輛。` });
+                        setRefresh((value) => value + 1);
+                      } catch (err) {
+                        setNotice({ tone: "error", text: err instanceof Error ? err.message : "刪除測試車輛失敗。" });
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    <Trash2 size={14} /> 刪除測試車輛
+                  </button>
+                </>
+              )}
+              <button className="console-button console-button-primary" type="button" onClick={goAdd}>
+                <Plus size={14} /> {meta.addLabel}
+              </button>
             </div>
           </header>
 

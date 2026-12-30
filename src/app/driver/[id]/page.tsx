@@ -5,8 +5,10 @@ import { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { dispatchRequest, stages, type Detail, type Point, type Proof, type Stage } from '@/lib/driver-flow';
+import { ConsoleToast, ConsoleToastProvider } from '@/components/layout/console-toast';
+import { dispatchRequest, isPastDelivery, stages, type Detail, type Point, type Proof, type Stage } from '@/lib/driver-flow';
 import { getPoint, locationReason, formatTime, rememberPoint, recentPoint } from '../flow';
+import { isLocalDispatch } from '@/lib/local-dispatch';
 import { attachPoint, discard, drain, enqueue, entries, eventId, type ProofPayload, type QueuedProof } from '../queue';
 import { useAccount, useLogoutGuard, useQueue } from '../use-proof-queue';
 import { cacheJob, cachedJob } from '../offline-cache';
@@ -14,7 +16,8 @@ import { Header, Order, Evidence, ProofList } from './order';
 import { Photo, Signature, type PhotoResult, type SignatureResult } from './capture';
 import { typography } from './typography';
 import { cn } from '@/lib/utils';
-import { Progress, Shipment, ActionCard, primary, panel } from './delivery-cards';
+import { Progress, Shipment, ActionCard, primary, panel, type PickupItemCheck } from './delivery-cards';
+import { ItemBarcodeScannerDialog } from '../barcode-scanner';
 
 const nextStage: Partial<Record<string, Stage>> = {
   pickup: 'awaiting_transit', awaiting_transit: 'in_transit', delivery: 'signature', signature: 'completed',
@@ -29,10 +32,17 @@ function pendingStage(stage: Stage, actions: string[]): Stage {
  * stale GET response.
  */
 function mergeDetail(server: Detail, current: Detail | null, pendingActions: string[]): Detail {
+  if (isPastDelivery(server)) return server;
   let stage = server.stage;
   if (current && stages.indexOf(current.stage) > stages.indexOf(stage)) stage = current.stage;
   if (stage !== 'completed') stage = pendingStage(stage, pendingActions);
   return { ...server, stage };
+}
+
+function PastDeliveryToast() {
+  return <ConsoleToastProvider position="bottom-center">
+    <ConsoleToast tone="info" text="過往配送單只可查看。" />
+  </ConsoleToastProvider>;
 }
 
 function StageProofs({ job, view }: { job: Detail; view: Stage }) {
@@ -63,10 +73,14 @@ function Delivery({ id }: { id: string }) {
   const [loadError, setLoadError] = useState('');
   const [revision, retry] = useState(0);
   const [view, setView] = useState<Stage>();
-  const [modal, setModal] = useState<'photo' | 'confirm' | 'signature'>();
+  const [modal, setModal] = useState<'photo' | 'confirm' | 'signature' | 'pickupConfirm'>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [beat, setBeat] = useState('等待定位上報…');
+  const [checkedItems, setCheckedItems] = useState<Record<number, PickupItemCheck>>({});
+  const [scanIndex, setScanIndex] = useState<number | null>(null);
+  const photoIndexRef = useRef<number | null>(null);
+  const itemPhotoRef = useRef<HTMLInputElement>(null);
   const submitting = useRef(false);
   // Latest prefetched GPS fix; submit reads it synchronously and never waits.
   const located = useRef<{ point?: Point; error?: string }>({});
@@ -114,14 +128,74 @@ function Delivery({ id }: { id: string }) {
     return () => { live = false; };
   }, [id, revision, account]);
 
+  const past = !!job && isPastDelivery(job);
+  const checkStorageKey = job ? `driver-pickup-checks:${job.id}` : '';
+  useEffect(() => {
+    if (!checkStorageKey) return;
+    try {
+      const raw = window.sessionStorage.getItem(checkStorageKey);
+      if (raw) setCheckedItems(JSON.parse(raw) as Record<number, PickupItemCheck>);
+    } catch { /* ignore storage errors */ }
+  }, [checkStorageKey]);
+
+  function markItemChecked(index: number, entry: PickupItemCheck) {
+    setCheckedItems(prev => {
+      const next = { ...prev, [index]: entry };
+      if (checkStorageKey) {
+        try { window.sessionStorage.setItem(checkStorageKey, JSON.stringify(next)); } catch { /* ignore */ }
+      }
+      return next;
+    });
+  }
+
+  function handleItemPhotoFile(files: FileList | null) {
+    const file = files?.[0];
+    const index = photoIndexRef.current;
+    photoIndexRef.current = null;
+    if (itemPhotoRef.current) itemPhotoRef.current.value = '';
+    if (!file || index === null || !file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        markItemChecked(index, { method: 'photo', at: new Date().toISOString(), image: reader.result });
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  const allItemsChecked = !job || job.items.length === 0 || job.items.every((_, idx) => Boolean(checkedItems[idx]));
+  const scanItem = scanIndex !== null && job?.items[scanIndex]
+    ? (job.items[scanIndex] as {
+        name: string;
+        sku?: string;
+        barcode?: string;
+        quantity?: number;
+        unit?: string;
+        image?: string;
+        imageUrl?: string;
+      })
+    : null;
+  useEffect(() => {
+    if (!job || past) return;
+    // Reload the server stage when an open delivery passes Hong Kong midnight.
+    const expires = Date.parse(`${job.dispatchDate}T00:00:00+08:00`) + 86_400_000;
+    if (!Number.isFinite(expires)) return;
+    const check = () => {
+      if (Date.now() >= expires) { close(); setView(undefined); retry(value => value + 1); }
+    };
+    const timer = setTimeout(check, Math.min(expires - Date.now(), 2_147_483_647));
+    document.addEventListener('visibilitychange', check);
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', check); };
+  }, [job?.dispatchDate, past]);
+
   // Prefetch a fix on mount and at every stage so a submit never awaits GPS.
   useEffect(() => {
-    if (!job || job.stage === 'completed') return;
+    if (past || !job || job.stage === 'completed') return;
     void prefetchPoint();
-  }, [job?.stage]);
+  }, [job?.stage, past]);
 
   useEffect(() => {
-    if (job?.stage !== 'in_transit') return;
+    if (past || job?.stage !== 'in_transit') return;
     let live = true;
     let pending = false;
     // Background GPS is optional: failures never block a stage or the UI.
@@ -133,7 +207,7 @@ function Delivery({ id }: { id: string }) {
         const point = await getPoint();
         rememberPoint(point);
         located.current = { point };
-        if (!live || submitting.current) return;
+        if (!live || submitting.current || !jobRef.current || isPastDelivery(jobRef.current)) return;
         const { proof } = await dispatchRequest<{proof: Proof}>(id, { action: 'location', point });
         if (!live) return;
         setJob(current => {
@@ -153,7 +227,7 @@ function Delivery({ id }: { id: string }) {
     const timer = setInterval(send, 30_000);
     document.addEventListener('visibilitychange', send);
     return () => { live = false; clearInterval(timer); document.removeEventListener('visibilitychange', send); };
-  }, [id, job?.stage]);
+  }, [id, job?.stage, past]);
 
   function close() { setModal(undefined); setError(''); }
 
@@ -164,7 +238,7 @@ function Delivery({ id }: { id: string }) {
     let live = true;
     entries(account, id)
       .then(rows => {
-        if (!live || !rows.length || !jobRef.current || jobRef.current.stage === 'completed') return;
+        if (!live || !rows.length || !jobRef.current || isPastDelivery(jobRef.current) || jobRef.current.stage === 'completed') return;
         applyJob({ ...jobRef.current, stage: pendingStage(jobRef.current.stage, rows.map(row => row.action)) });
       })
       .catch(() => {});
@@ -197,7 +271,7 @@ function Delivery({ id }: { id: string }) {
    * the prefetched fix: this never waits for a location.
    */
   async function submit(payload: Omit<ProofPayload, 'action' | 'eventId' | 'submittedAt'> & { action: string; submittedAt?: string }) {
-    if (!jobRef.current || submitting.current || jobRef.current.stage === 'completed' || !account) return;
+    if (!jobRef.current || isPastDelivery(jobRef.current) || submitting.current || jobRef.current.stage === 'completed' || !account) return;
     submitting.current = true;
     setBusy(true);
     setError('');
@@ -212,7 +286,16 @@ function Delivery({ id }: { id: string }) {
         eventId: eventId(),
         submittedAt: payload.submittedAt ?? new Date().toISOString(),
       };
-      const queued = await enqueue(account, id, event);
+      // A deleted sandbox batch must never be replayed from the offline queue.
+      if (isLocalDispatch(id)) {
+        const result = await dispatchRequest<{ job: Detail }>(id, event);
+        applyJob(result.job);
+        if (payload.action === 'refusal') setError(`客戶拒絕簽名：${payload.reason}`);
+        setModal(payload.action === 'delivery' ? 'confirm' : undefined);
+        window.scrollTo(0, 0);
+        return;
+      }
+      const queued = await enqueue(account, id, event, jobRef.current.dispatchDate);
       const current = jobRef.current;
       if (payload.action === 'refusal') {
         setError(`客戶拒絕簽名：${payload.reason}。配送狀態維持已送達，訂單不會標示為已完成或已簽收。`);
@@ -277,7 +360,7 @@ function Delivery({ id }: { id: string }) {
   const capture = { busy, error, close };
   const sync = queue.pending ? `待同步 ${queue.pending} 項${queue.syncing ? '（同步中…）' : queue.online ? '' : '（離線）'}${queue.error && !queue.syncing ? ` · ${queue.error}` : ''}` : '';
   return <div data-delivery-detail className="tw:min-h-dvh tw:bg-delivery-bg tw:text-foreground tw:[--bottom-nav-clearance:env(safe-area-inset-bottom,0px)]">
-    <Header title={job?.trackingNumber || job?.id || id} />
+    <Header past={past} title={job?.trackingNumber || job?.id || id} />
     <main className="tw:grid tw:grid-cols-1 tw:gap-3 tw:px-3 tw:pt-3 tw:[@media(max-height:740px)]:gap-2 tw:pb-[calc(var(--bottom-nav-clearance)+4rem)] tw:sm:px-5 tw:wrap-anywhere">
       {sync && <div role="status" className={cn(typography.label, 'tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:rounded-lg tw:bg-delivery-line tw:px-3 tw:py-2 tw:text-delivery')}>
         <span className="tw:flex-1">{sync}</span>
@@ -286,13 +369,69 @@ function Delivery({ id }: { id: string }) {
       {queue.authExpired && <div role="alert" className={cn(typography.label, 'tw:rounded-lg tw:bg-destructive-soft tw:p-3 tw:text-destructive')}>{queue.error || '登入已過期，請重新登入。'}</div>}
       {loadError ? <Card role="alert" className="tw:grid tw:gap-3"><span className={cn(typography.label, 'tw:text-destructive')}>{loadError}</span><Button onClick={() => retry(value => value + 1)}>重新載入</Button></Card> : !job || !displayed ? <span role="status" className={typography.label}>載入配送單…</span> : <>
         <Progress stage={job.stage} view={displayed} select={setView} />
-        <Shipment job={job} view={displayed} />
+        <Shipment
+          job={job}
+          view={displayed}
+          past={past}
+          checks={checkedItems}
+          onScanItem={displayed === 'pickup' && !past ? (index) => setScanIndex(index) : undefined}
+          onPhotoItem={displayed === 'pickup' && !past ? (index) => {
+            photoIndexRef.current = index;
+            itemPhotoRef.current?.click();
+          } : undefined}
+        />
+        <input
+          ref={itemPhotoRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          className="tw:hidden"
+          onChange={(e) => handleItemPhotoFile(e.target.files)}
+        />
+        <ItemBarcodeScannerDialog
+          open={scanIndex !== null}
+          onOpenChange={(next) => { if (!next) setScanIndex(null); }}
+          item={scanItem}
+          onMatched={(code) => {
+            if (scanIndex !== null) {
+              markItemChecked(scanIndex, { method: 'scan', at: new Date().toISOString(), code });
+            }
+          }}
+        />
         {displayed !== 'completed' && <StageProofs job={job} view={displayed} />}
-        {job.stage === 'signature' && <Button size="lg" className={primary} onClick={() => setModal('signature')}>打開電子簽名視窗</Button>}
-        <ActionCard stage={job.stage} busy={busy} error={modal ? '' : error} beat={sync || beat}
-          onAction={() => job.stage === 'awaiting_transit' ? void submit({ action: 'awaiting_transit' }) : setModal('photo')} />
         {displayed === 'completed' && <Card className={panel}><ProofList job={job} compact /></Card>}
         <Order job={job} />
+        {past ? <PastDeliveryToast /> : <>
+        {job.stage === 'signature' && <Button size="lg" className={primary} onClick={() => setModal('signature')}>打開電子簽名視窗</Button>}
+        <ActionCard stage={job.stage} busy={busy} error={modal ? '' : error} beat={sync || beat} allChecked={allItemsChecked}
+          onAction={() => {
+            if (job.stage === 'pickup') setModal('pickupConfirm');
+            else if (job.stage === 'awaiting_transit') void submit({ action: 'awaiting_transit' });
+            else setModal('photo');
+          }} />
+        {modal === 'pickupConfirm' && <Dialog.Root open onOpenChange={open => { if (!open) close(); }}>
+          <Dialog.Portal>
+            <Dialog.Overlay className="tw:fixed tw:inset-0 tw:z-[99999] tw:bg-scrim/50" />
+            <Dialog.Content aria-describedby={undefined} className="tw:fixed tw:inset-4 tw:z-[99999] tw:m-auto tw:grid tw:h-fit tw:max-w-sm tw:gap-5 tw:rounded-xl tw:bg-card tw:p-5 tw:shadow-xl">
+              <Dialog.Title className="tw:m-0 tw:text-center tw:text-lg">確定所有貨品已確認取貨？</Dialog.Title>
+              <div className="tw:grid tw:grid-cols-2 tw:gap-3">
+                <Button variant="outline" size="lg" disabled={busy} onClick={close}>取消</Button>
+                <Button className={primary} size="lg" disabled={busy} onClick={() => {
+                  const firstPhoto = Object.values(checkedItems).find(item => item.image);
+                  void submit({
+                    action: 'pickup',
+                    capturedAt: firstPhoto?.at ?? new Date().toISOString(),
+                    source: firstPhoto ? 'camera' : undefined,
+                    image: firstPhoto?.image,
+                    original: firstPhoto?.image,
+                  });
+                }}>
+                  {busy ? '處理中…' : '確定'}
+                </Button>
+              </div>
+            </Dialog.Content>
+          </Dialog.Portal>
+        </Dialog.Root>}
         {modal === 'confirm' && <Dialog.Root open onOpenChange={open => { if (!open) close(); }}>
           <Dialog.Portal>
             <Dialog.Overlay className="tw:fixed tw:inset-0 tw:z-[99999] tw:bg-scrim/50" />
@@ -307,6 +446,7 @@ function Delivery({ id }: { id: string }) {
         </Dialog.Root>}
         {modal === 'photo' && <Photo {...capture} id={job.trackingNumber || job.id} stage={job.stage} pickup={job.stage === 'pickup'} items={job.items} submit={photo} />}
         {modal === 'signature' && <Signature {...capture} submit={signature} refuse={refuseSignature} />}
+        </>}
       </>}
     </main>
   </div>;

@@ -1,5 +1,7 @@
 "use client";
 
+import { ConsoleToast } from "@/components/layout/console-toast";
+
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { Pencil, Search, UserCheck, Users, UserX } from 'lucide-react';
 import { AdminConsoleShell } from '@/components/layout/admin-console-shell';
@@ -50,8 +52,8 @@ export default function UsersPage() {
     const form = new FormData(event.currentTarget);
     if (self) {
       form.set('role', editing.role);
-      form.set('active', String(editing.active));
     }
+    form.set('active', String(editing?.active ?? 1));
     setSaving(true);
     setError('');
     try {
@@ -68,12 +70,8 @@ export default function UsersPage() {
     }
   }
 
-  return <AdminConsoleShell title="使用者管理">
+  return <AdminConsoleShell title="使用者管理" eyebrow="系統管理" subtitle="管理管理員及司機的登入帳號與權限">
     <section className="console-page dispatch-page">
-      <div className="console-page-heading">
-        <div><div className="dispatch-title-row"><h2>使用者管理</h2><span className="dispatch-tag">系統管理</span></div><p>管理管理員及司機的登入帳號與權限</p></div>
-        <button className="console-button console-button-primary" disabled={!directory} onClick={() => open(null)}>＋ 新增使用者</button>
-      </div>
       <div className="stats-grid">
         {[
           { label: '全部帳戶', value: users.length, Icon: Users, tone: '' },
@@ -83,9 +81,9 @@ export default function UsersPage() {
           <span className={`dispatch-stat-icon ${tone}`}><Icon size={19}/></span><span><small>{label}</small><strong>{directory ? value : '—'}</strong></span>
         </article>)}
       </div>
-      {message && <div className="console-message" role="status">{message}<button aria-label="關閉提示" onClick={() => setMessage('')}>×</button></div>}
+      {message && <ConsoleToast text={message} tone="success" onDismiss={() => setMessage('')} />}
       <section className="dispatch-list-card">
-        <header className="dispatch-card-header"><div><span className="dispatch-card-icon"><Users size={17}/></span><div><h3>使用者列表</h3><p>{directory ? `${visible.length} 個帳戶` : '讀取帳戶資料'}</p></div></div></header>
+        <header className="dispatch-card-header"><div><span className="dispatch-card-icon"><Users size={17}/></span><div><h3>使用者列表</h3></div></div><button className="console-button console-button-primary" disabled={!directory} onClick={() => open(null)}>＋ 新增使用者</button></header>
         <div className="dispatch-toolbar"><div className="search-box"><Search size={16}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="搜尋姓名、公司、帳號或角色" aria-label="搜尋使用者"/>{query && <button aria-label="清除搜尋" onClick={() => setQuery('')}>×</button>}</div></div>
         <div className="delivery-table-wrap">
           <table className={`delivery-table ${styles.table}`}>
@@ -105,12 +103,13 @@ export default function UsersPage() {
       onCancel={e => { if (saving) e.preventDefault(); }} onClose={() => { dialog.current?.querySelector('form')?.reset(); setError(''); setEditing(null); }}>
       <header><div><h3 id="user-title">{editing ? '編輯使用者' : '新增使用者'}</h3><p>{self ? '修改自己的密碼後需重新登入。' : '設定登入資料、角色與帳戶狀態。'}</p></div><button disabled={saving} onClick={() => dialog.current?.close()} aria-label="關閉">×</button></header>
       <form key={editing?.account ?? 'new'} onSubmit={save}>
-        <label className="modal-field">姓名<input required name="name" maxLength={80} defaultValue={editing?.name} placeholder="輸入使用者姓名"/></label>
-        <label className="modal-field">公司名稱<input name="company" maxLength={120} defaultValue={editing?.company ?? ''} placeholder="輸入使用者所屬公司"/></label>
-        <label className="modal-field">登入帳號{editing && '（不可更改）'}<input required name="account" maxLength={128} readOnly={!!editing} defaultValue={editing?.account} autoComplete="off" placeholder="輸入帳號或電郵"/></label>
-        <label className="modal-field">{editing ? '新密碼（留空則不變）' : '密碼'}<input type="password" name="password" required={!editing} minLength={8} maxLength={128} autoComplete="new-password" placeholder="至少 8 個字元"/></label>
-        <label className="modal-field">角色<select name="role" disabled={self} defaultValue={editing?.role ?? 'Driver'}>{Object.entries(roles).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-        <label className="modal-field">狀態<select name="active" disabled={self} defaultValue={editing?.active ?? 1}><option value="1">啟用</option><option value="0">停用</option></select></label>
+        <div className={styles.formGrid}>
+          <label className="modal-field">姓名<input required name="name" maxLength={80} defaultValue={editing?.name} placeholder="輸入使用者姓名"/></label>
+          <label className="modal-field">公司名稱<input name="company" maxLength={120} defaultValue={editing?.company ?? ''} placeholder="輸入使用者所屬公司"/></label>
+          <label className="modal-field">登入帳號{editing && '（不可更改）'}<input required name="account" maxLength={128} readOnly={!!editing} defaultValue={editing?.account} autoComplete="off" placeholder="輸入帳號或電郵"/></label>
+          <label className="modal-field">{editing ? '新密碼（留空則不變）' : '密碼'}<input type="password" name="password" required={!editing} minLength={8} maxLength={128} autoComplete="new-password" placeholder="至少 8 個字元"/></label>
+          <label className="modal-field">角色<select name="role" disabled={self} defaultValue={editing?.role ?? 'Driver'}>{Object.entries(roles).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+        </div>
         {error && <p className={styles.error} role="alert">{error}</p>}
         <footer><button className="console-button" type="button" disabled={saving} onClick={() => dialog.current?.close()}>取消</button><button className="console-button console-button-primary" disabled={saving}>{saving ? '儲存中…' : editing ? '儲存變更' : '建立使用者'}</button></footer>
       </form>
