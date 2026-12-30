@@ -77,6 +77,30 @@ async function hash(password: string, salt = randomBytes(16).toString('hex')) {
 
 // Import configured accounts once. Later password or status edits take precedence.
 export async function initializeUsers(admin: string, password: string) {
+  const adminLogin = admin?.trim().toLowerCase();
+  if (hasSupabaseAdmin()) {
+    if (adminLogin && password) {
+      const supabase = createAdminClient();
+      const { data: existing, error } = await supabase
+        .from('oda_users')
+        .select('account')
+        .eq('account', adminLogin)
+        .maybeSingle();
+      if (!error && !existing) {
+        await supabase.from('oda_users').insert({
+          account: adminLogin,
+          name: admin.trim(),
+          role: 'Admin',
+          active: 1,
+          digest: await hash(password),
+          version: 1,
+          company: '',
+        });
+      }
+    }
+    return;
+  }
+
   const db = database();
   async function seedLocal(account: string | undefined, pass: string | undefined, role: string) {
     const login = account?.trim().toLowerCase();
@@ -84,30 +108,7 @@ export async function initializeUsers(admin: string, password: string) {
     db.prepare('INSERT OR IGNORE INTO users(account,name,role,active,digest) VALUES(?,?,?,1,?)')
       .run(login, account!.trim(), role, await hash(pass));
   }
-
-  const adminLogin = admin?.trim().toLowerCase();
-  if (adminLogin && password && hasSupabaseAdmin()) {
-    const supabase = createAdminClient();
-    const { data: existing, error } = await supabase
-      .from('oda_users')
-      .select('account')
-      .eq('account', adminLogin)
-      .maybeSingle();
-    if (!error && !existing) {
-      await supabase.from('oda_users').insert({
-        account: adminLogin,
-        name: admin.trim(),
-        role: 'Admin',
-        active: 1,
-        digest: await hash(password),
-        version: 1,
-        company: '',
-      });
-    }
-  } else {
-    await seedLocal(admin, password, 'Admin');
-  }
-
+  await seedLocal(admin, password, 'Admin');
   await seedLocal(process.env.DRIVER_DEMO_ACCOUNT, process.env.DRIVER_DEMO_PASSWORD, 'Driver');
 }
 
@@ -127,7 +128,7 @@ export async function authenticate(account: string, password: string, role: stri
     }
   }
 
-  if (!row) {
+  if (!row && !(role === 'Admin' && hasSupabaseAdmin())) {
     const localRow = database()
       .prepare('SELECT digest, version FROM users WHERE active=1 AND account=? AND role=?')
       .get(account, role);
