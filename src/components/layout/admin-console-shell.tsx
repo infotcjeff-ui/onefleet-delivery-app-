@@ -288,7 +288,10 @@ export function AdminConsoleFrame({ children }: { children: ReactNode }) {
               >
                 <Bell size={15} />
                 {notifications.length > 0 && (
-                  <span className="tw:absolute tw:-top-1 tw:-right-1 tw:inline-flex tw:min-w-[16px] tw:h-4 tw:items-center tw:justify-center tw:rounded-full tw:bg-destructive tw:px-1 tw:text-[10px] tw:font-semibold tw:leading-none tw:text-white">
+                  <span
+                    className="tw:absolute tw:-top-1 tw:-right-1 tw:inline-flex tw:min-w-[16px] tw:h-4 tw:items-center tw:justify-center tw:rounded-full tw:bg-destructive tw:px-1 tw:text-[10px] tw:font-semibold tw:leading-none"
+                    style={{ color: "#ffffff", backgroundColor: "#dc2626" }}
+                  >
                     {notifications.length > 9 ? "9+" : notifications.length}
                   </span>
                 )}
@@ -328,19 +331,11 @@ export function AdminConsoleFrame({ children }: { children: ReactNode }) {
                       {notifications.map((item) => (
                         <li
                           key={item.id}
-                          className="tw:flex tw:items-start tw:justify-between tw:gap-2 tw:rounded-lg tw:bg-slate-50 tw:px-3 tw:py-2 tw:text-xs"
+                          className="tw:flex tw:items-start tw:rounded-lg tw:bg-slate-50 tw:px-3 tw:py-2 tw:text-xs"
                         >
                           <span className={item.tone === "error" ? "tw:text-red-600" : "tw:text-slate-700"}>
                             {item.title}
                           </span>
-                          <button
-                            type="button"
-                            aria-label="關閉此通知"
-                            onClick={() => removeNotification(item.id)}
-                            className="tw:shrink-0 tw:cursor-pointer tw:border-0 tw:bg-transparent tw:p-0 tw:text-slate-400 tw:hover:text-slate-700"
-                          >
-                            <X size={12} />
-                          </button>
                         </li>
                       ))}
                     </ul>
