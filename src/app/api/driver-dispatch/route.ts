@@ -23,7 +23,7 @@ function validImage(image: unknown) {
 }
 
 async function handle(req: NextRequest) {
-  const user = verifySession(req.cookies.get('onefleet_session')?.value ?? '');
+  const user = await verifySession(req.cookies.get('onefleet_session')?.value ?? '');
   if (!user) return fail('請登入', 401);
   const admin = user.role === 'Admin';
   const account = user.account;
@@ -82,7 +82,7 @@ async function handle(req: NextRequest) {
         try { jobs.unshift(...sandboxJobs(local).filter(visible)); }
         finally { local.close(); }
       }
-      return NextResponse.json({ jobs, driverName: admin ? undefined : identity(account)?.name || account });
+      return NextResponse.json({ jobs, driverName: admin ? undefined : (await identity(account))?.name || account });
     }
     if (admin && write && !id && body?.action !== 'confirmRoute') {
       const rows = Array.isArray(body) ? body : body.rows;
@@ -120,7 +120,7 @@ async function handle(req: NextRequest) {
           if (warehouse) row.pickupAddress = String(warehouse.address || warehouse.name);
           if (old) Object.assign(old, {items: row.items, notes: row.notes, warehouseId: row.warehouseId, pickupAddress: row.pickupAddress, dispatchDate: row.dispatchDate});
         }
-        if (!cancel && row.status !== '已完成' && row.driver && identity(row.driver)?.role !== 'Driver') return fail('請選擇已設定的司機登入帳號');
+        if (!cancel && row.status !== '已完成' && row.driver && (await identity(row.driver))?.role !== 'Driver') return fail('請選擇已設定的司機登入帳號');
         if (!cancel && old && old.stage !== 'pickup' && old.driver !== row.driver) return fail('取貨後不可改派');
         if (old && !cancel && old.status !== row.status && old.stage !== 'pickup') return fail('階段已變更，請重新整理', 409);
         const job: Job = old ? { ...old } : { ...row, stage: legacyStage[row.status] };
@@ -156,7 +156,7 @@ async function handle(req: NextRequest) {
     if (!job || !visible(job)) return fail('派單已取消或不屬於此帳號', 404);
     if (!write) {
       const detail = getDetail(db, job);
-      if (!admin) detail.driverName = String(identity(account)?.name || account);
+      if (!admin) detail.driverName = String((await identity(account))?.name || account);
       if (admin) {
         detail.pickupPhoto ??= detail.events.pickup?.image;
         detail.completionPhoto ??= detail.events.in_transit?.image;

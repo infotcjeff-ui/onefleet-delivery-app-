@@ -12,7 +12,7 @@ const fail = (error: string, status = 400) => NextResponse.json({ error }, { sta
  * Same authorization as reading: Admin, or the driver assigned to the job.
  */
 export async function POST(request: NextRequest, context: { params: Promise<{ jobId: string; eventId: string }> }) {
-  const user = verifySession(request.cookies.get('onefleet_session')?.value ?? '');
+  const user = await verifySession(request.cookies.get('onefleet_session')?.value ?? '');
   if (!user) return fail('請登入', 401);
   if (!request.headers.get('content-type')?.startsWith('application/json')) return fail('資料格式不正確');
   const { jobId, eventId } = await context.params;

@@ -14,7 +14,7 @@ const fail = (error: string, status = 400) => NextResponse.json({ error }, { sta
  * it; the file path is validated segment by segment before touching disk.
  */
 export async function GET(request: NextRequest, context: { params: Promise<{ jobId: string; eventId: string; file: string }> }) {
-  const user = verifySession(request.cookies.get('onefleet_session')?.value ?? '');
+  const user = await verifySession(request.cookies.get('onefleet_session')?.value ?? '');
   if (!user) return fail('請登入', 401);
   const { jobId, eventId, file } = await context.params;
   const db = openDispatchStore();

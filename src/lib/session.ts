@@ -1,7 +1,7 @@
 import { identity, sessionSecret } from './users-server';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-export function verifySession(token: string): { account: string; role: string; exp: number } | null {
+export async function verifySession(token: string): Promise<{ account: string; role: string; exp: number } | null> {
   const separator = token.lastIndexOf('.');
   if (separator < 1) return null;
   const payload = token.slice(0, separator);
@@ -11,7 +11,7 @@ export function verifySession(token: string): { account: string; role: string; e
   if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) return null;
   try {
     const session = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    const user = identity(session.account);
+    const user = await identity(session.account);
     return user && user.role === session.role && user.version === session.version && session.exp > Date.now() ? session : null;
   } catch { return null; }
 }

@@ -8,7 +8,7 @@ export default async function FleetLayout({
   children: React.ReactNode;
 }) {
   const token = (await cookies()).get("onefleet_session")?.value;
-  if (!token || verifySession(token)?.role !== "Admin")
+  if (!token || (await verifySession(token))?.role !== "Admin")
     redirect("/onefleet-system-admin/login");
   return children;
 }

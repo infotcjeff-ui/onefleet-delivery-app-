@@ -23,9 +23,9 @@ function pickupWarehouses() {
 async function handle(req: NextRequest) {
   const path = sandboxPath(req);
   if (!path) return new NextResponse(null, { status: 404 });
-  const user = verifySession(req.cookies.get('onefleet_session')?.value ?? '');
+  const user = await verifySession(req.cookies.get('onefleet_session')?.value ?? '');
   if (user?.role !== 'Admin') return NextResponse.json({ error: '沒有操作權限' }, { status: 403 });
-  if (req.method === 'POST' && identity(testDriver)?.role !== 'Driver') {
+  if (req.method === 'POST' && (await identity(testDriver))?.role !== 'Driver') {
     return NextResponse.json({ error: `司機帳號 ${testDriver} 不存在或未啟用。` }, { status: 409 });
   }
   const db = openDispatchStore(path);

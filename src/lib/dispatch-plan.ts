@@ -12,8 +12,8 @@ export function isHKPoint(value: unknown): value is LngLat {
     && value[1] >= HK.minLat && value[1] <= HK.maxLat;
 }
 
-export function requireDispatchUser(req: NextRequest): { account: string; role: string; exp: number } | null {
-  const user = verifySession(req.cookies.get('onefleet_session')?.value ?? '');
+export async function requireDispatchUser(req: NextRequest): Promise<{ account: string; role: string; exp: number } | null> {
+  const user = await verifySession(req.cookies.get('onefleet_session')?.value ?? '');
   return user && (user.role === 'Admin' || user.role === 'Driver') ? user : null;
 }
 

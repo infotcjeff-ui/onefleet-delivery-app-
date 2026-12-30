@@ -5,7 +5,7 @@ export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
   const token = request.cookies.get("onefleet_session")?.value;
-  const session = token ? verifySession(token) : null;
+  const session = token ? await verifySession(token) : null;
   if (!session) {
     const response = NextResponse.json({ error: "未登入。" }, { status: 401 });
     response.cookies.set("onefleet_session", "", { httpOnly: true, path: "/", maxAge: 0 });

@@ -11,8 +11,8 @@ export const runtime = 'nodejs';
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status });
 const fail = (error: string, status = 400, field?: string) => NextResponse.json(field ? { error, field } : { error }, { status });
 
-function authorize(request: NextRequest) {
-  const session = verifySession(request.cookies.get('onefleet_session')?.value ?? '');
+async function authorize(request: NextRequest) {
+  const session = await verifySession(request.cookies.get('onefleet_session')?.value ?? '');
   if (!session) return { response: fail('請登入。', 401) };
   if (session.role !== 'Admin') return { response: fail('需要管理員權限。', 403) };
   return { session };
@@ -31,7 +31,7 @@ function idFrom(parts: string[]): string {
 }
 
 async function handle(request: NextRequest, parts: string[]): Promise<NextResponse> {
-  const auth = authorize(request);
+  const auth = await authorize(request);
   if (auth.response) return auth.response;
   const method = request.method;
   const [head, id, action] = parts;

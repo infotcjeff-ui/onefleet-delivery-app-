@@ -27,8 +27,8 @@ function fail(error: unknown) {
   return json({ error: '伺服器錯誤。' }, 500);
 }
 
-function authorize(request: NextRequest) {
-  const session = verifySession(request.cookies.get('onefleet_session')?.value ?? '');
+async function authorize(request: NextRequest) {
+  const session = await verifySession(request.cookies.get('onefleet_session')?.value ?? '');
   if (!session) return { response: json({ error: '請登入。' }, 401) };
   if (session.role !== 'Admin') return { response: json({ error: '需要管理員權限。' }, 403) };
   return { session };
@@ -51,7 +51,7 @@ async function readBody(request: NextRequest): Promise<Record<string, unknown>> 
 }
 
 async function handle(request: NextRequest, migrate: boolean) {
-  const auth = authorize(request);
+  const auth = await authorize(request);
   if (auth.response) return auth.response;
   const key = request.nextUrl.searchParams.get('key');
 

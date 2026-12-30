@@ -14,7 +14,7 @@ async function handle(request: NextRequest) {
       (request.method !== 'GET' && request.headers.get('origin') !== origin)) {
     return new NextResponse(null, { status: 404 });
   }
-  const session = verifySession(request.cookies.get('onefleet_session')?.value ?? '');
+  const session = await verifySession(request.cookies.get('onefleet_session')?.value ?? '');
   if (session?.role !== 'Admin') return new NextResponse(null, { status: 403 });
 
   const sqlite = process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite');
