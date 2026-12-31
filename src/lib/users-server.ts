@@ -41,7 +41,8 @@ export async function identity(account: string) {
       .eq('active', 1)
       .eq('account', account)
       .maybeSingle();
-    if (!error && data) return data;
+    if (error) throw error;
+    return data ?? undefined;
   }
   return database().prepare('SELECT name, role, version FROM users WHERE active=1 AND account=?').get(account) as
     | { name: string; role: string; version: number }
@@ -49,25 +50,18 @@ export async function identity(account: string) {
 }
 
 export async function listUsers() {
-  const localRows = database()
-    .prepare("SELECT name, account, role, active, company FROM users WHERE role<>'Admin' ORDER BY rowid DESC")
-    .all() as { name: string; account: string; role: string; active: number; company: string }[];
-
   if (hasSupabaseAdmin()) {
     const { data, error } = await createAdminClient()
       .from('oda_users')
       .select('name, account, role, active, company')
-      .eq('role', 'Admin')
       .order('created_at', { ascending: false });
-    if (!error && data) {
-      return [...data, ...localRows];
-    }
+    if (error) throw error;
+    return data ?? [];
   }
 
-  const localAdmins = database()
-    .prepare("SELECT name, account, role, active, company FROM users WHERE role='Admin' ORDER BY rowid DESC")
+  return database()
+    .prepare('SELECT name, account, role, active, company FROM users ORDER BY rowid DESC')
     .all() as { name: string; account: string; role: string; active: number; company: string }[];
-  return [...localAdmins, ...localRows];
 }
 
 async function hash(password: string, salt = randomBytes(16).toString('hex')) {
@@ -115,7 +109,7 @@ export async function initializeUsers(admin: string, password: string) {
 export async function authenticate(account: string, password: string, role: string) {
   let row: { digest: string; version: number } | undefined;
 
-  if (role === 'Admin' && hasSupabaseAdmin()) {
+  if (hasSupabaseAdmin()) {
     const { data, error } = await createAdminClient()
       .from('oda_users')
       .select('digest, version')
@@ -123,12 +117,11 @@ export async function authenticate(account: string, password: string, role: stri
       .eq('account', account)
       .eq('role', role)
       .maybeSingle();
-    if (!error && data) {
+    if (error) throw error;
+    if (data) {
       row = { digest: String(data.digest), version: Number(data.version) };
     }
-  }
-
-  if (!row && !(role === 'Admin' && hasSupabaseAdmin())) {
+  } else {
     const localRow = database()
       .prepare('SELECT digest, version FROM users WHERE active=1 AND account=? AND role=?')
       .get(account, role);
@@ -153,7 +146,7 @@ export async function saveUser(input: Record<string, unknown>, create: boolean, 
   if (actor === account && (role !== 'Admin' || active !== '1')) return '不能停用自己或移除自己的管理員權限。';
   const digest = password ? await hash(password) : null;
 
-  if (role === 'Admin' && hasSupabaseAdmin()) {
+  if (hasSupabaseAdmin()) {
     const supabase = createAdminClient();
     const activeNum = Number(active);
     if (create) {
