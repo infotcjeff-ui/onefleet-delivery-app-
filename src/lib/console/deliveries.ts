@@ -1,6 +1,6 @@
 export type DeliveryStatus = "待處理" | "已分配" | "已取貨" | "運送中" | "已送達" | "已完成" | "已取消";
 
-export type DeliveryItem = { inventoryId?: string; source?: 'manual' | 'inventory'; sku?: string; actualQuantity?: number; name: string; quantity: number; unit?: string; image?: string; imageUrl?: string };
+export type DeliveryItem = { inventoryId?: string; source?: 'manual' | 'inventory'; sku?: string; actualQuantity?: number; name: string; weight?: number | string; quantity: number; unit?: string; image?: string; imageUrl?: string };
 
 export type DeliveryTemplate = {
   id: string;

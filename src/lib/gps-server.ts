@@ -1,6 +1,6 @@
 import { readFileSync, renameSync, writeFileSync, rmSync } from 'node:fs';
 import { parseEnv } from 'node:util';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createConnection } from 'node:net';
 import { gpsEnvPath, prepareStorageFile } from './storage';
 
@@ -84,8 +84,9 @@ export async function gpsSession() {
   if (sessionCache && sessionCache.baseUrl === host && sessionCache.account === account && sessionCache.password === password && Date.now() < sessionCache.expiresAt) {
     return { baseUrl: sessionCache.baseUrl, jsession: sessionCache.jsession };
   }
+  const passwordMd5 = createHash('md5').update(password).digest('hex');
   const response = await fetch(`${host}/StandardApiAction_login.action`, {
-    method: 'POST', body: new URLSearchParams({ account, password }), redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000),
+    method: 'POST', body: new URLSearchParams({ account, password: passwordMd5 }), redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000),
   });
   if (!response.ok) throw new Error('808GPS 登入請求失敗。');
   const data = await response.json();
@@ -101,6 +102,47 @@ let sessionCache: { baseUrl: string; account: string; password: string; jsession
 let locationsCache: { value: GpsVehicleLocation[]; at: number } | undefined;
 let locationsInflight: Promise<GpsVehicleLocation[]> | undefined;
 const LOCATIONS_TTL = 10_000;
+const addressCache = new Map<string, { value: string; at: number }>();
+const ADDRESS_TTL = 30 * 60_000;
+const COORDS_ONLY_RE = /^\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?\s*$/;
+
+async function resolveGpsAddress(latitude: number, longitude: number, rawPos: string): Promise<string> {
+  const trimmed = rawPos.trim();
+  if (trimmed && !COORDS_ONLY_RE.test(trimmed)) return trimmed;
+  const key = `${latitude.toFixed(4)},${longitude.toFixed(4)}`;
+  const cached = addressCache.get(key);
+  if (cached && Date.now() - cached.at < ADDRESS_TTL) return cached.value;
+  try {
+    const url = new URL('https://photon.komoot.io/reverse');
+    url.search = new URLSearchParams({ lat: latitude.toFixed(5), lon: longitude.toFixed(5), lang: 'default' }).toString();
+    const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8000), headers: { 'User-Agent': 'OneFleet-Dispatch/1.0' } });
+    if (response.ok) {
+      const data = await response.json() as { features?: Array<{ properties?: Record<string, string | undefined> }> };
+      const p = data.features?.[0]?.properties;
+      if (p) {
+        const streetLine = [p.housenumber, p.street].filter(Boolean).join(' ');
+        const parts = [p.district, p.locality, streetLine, p.name].filter((v, i, arr): v is string => Boolean(v) && arr.indexOf(v) === i);
+        const resolved = parts.join(' ');
+        if (resolved) {
+          addressCache.set(key, { value: resolved, at: Date.now() });
+          return resolved;
+        }
+      }
+    }
+  } catch { /* fall through to fallback */ }
+  try {
+    const url = new URL('https://api.bigdatacloud.net/data/reverse-geocode-client');
+    url.search = new URLSearchParams({ latitude: latitude.toFixed(5), longitude: longitude.toFixed(5), localityLanguage: 'zh-HK' }).toString();
+    const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+    if (response.ok) {
+      const data = await response.json() as { city?: string; locality?: string; localityInfo?: { administrative?: Array<{ name?: string }> } };
+      const admin = (data.localityInfo?.administrative ?? []).map((item) => item.name).filter(Boolean).slice(-2);
+      const parts = [...admin, data.locality, data.city].filter((v, i, arr): v is string => Boolean(v) && arr.indexOf(v) === i);
+      return parts.join(' ');
+    }
+  } catch { /* ignore */ }
+  return '';
+}
 
 /** Latest reported position of every vehicle known to 808GPS. Callers must narrow it before exposing anything. */
 export async function gpsVehicleLocations(): Promise<GpsVehicleLocation[]> {
@@ -119,12 +161,19 @@ export async function gpsVehicleLocations(): Promise<GpsVehicleLocation[]> {
       sessionCache = undefined;
       throw new Error('808GPS 回傳位置查詢錯誤。');
     }
-    const value = (data.infos ?? []).flatMap((row) => {
+    const rows = (data.infos ?? []).flatMap((row) => {
       const longitude = Number(row.jd) / 1000000;
       const latitude = Number(row.wd) / 1000000;
       if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return [];
-      return [{ plate: String(row.vi ?? ''), latitude, longitude, timestamp: typeof row.tm === 'number' ? row.tm : null, address: String(row.pos ?? '') }];
+      return [{ plate: String(row.vi ?? ''), latitude, longitude, timestamp: typeof row.tm === 'number' ? row.tm : null, rawPos: String(row.pos ?? '') }];
     });
+    const value = await Promise.all(rows.map(async (row) => ({
+      plate: row.plate,
+      latitude: row.latitude,
+      longitude: row.longitude,
+      timestamp: row.timestamp,
+      address: await resolveGpsAddress(row.latitude, row.longitude, row.rawPos),
+    })));
     locationsCache = { value, at: Date.now() };
     return value;
   })().finally(() => { locationsInflight = undefined; });

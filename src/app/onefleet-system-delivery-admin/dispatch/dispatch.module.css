@@ -124,6 +124,230 @@ button:is(.addSamples, .deleteSamples):enabled:hover {
 .calendar :global(.calendar-delivery-empty) { grid-row: 1 / 4; }
 .calendar .dailyCard { padding: 7px 12px; }
 
+/* Today dispatch status column in left template table */
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.batchBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px;
+  border-top: 1px solid #e2e8f0;
+  border-bottom: 1px solid #dbeafe;
+  background: #f8fafc;
+}
+.batchMeta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.batchCount {
+  color: #334155;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.batchCount strong {
+  color: #0f172a;
+  font-weight: 600;
+}
+.batchClear {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #64748b;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.batchClear:hover {
+  color: #0f172a;
+  text-decoration: underline;
+}
+.batchButtons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.batchAssignBtn,
+.batchDeleteBtn {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.batchAssignBtn {
+  border: 1px solid #0f172a;
+  background: #0f172a;
+  color: #fff;
+}
+.batchAssignBtn:hover {
+  border-color: #1e293b;
+  background: #1e293b;
+}
+.batchDeleteBtn {
+  border: 1px solid #e2e8f0;
+  background: #fff;
+  color: #dc2626;
+}
+.batchDeleteBtn:hover {
+  border-color: #fecaca;
+  background: #fef2f2;
+}
+.todayStatusCell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.todayStatusCell small {
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1.3;
+}
+.undispatchedBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* Collapsible driver groups in right dispatch sidebar */
+.dailySection {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px 16px;
+  border-top: 1px solid #e2e8f0;
+  flex: 1 0 auto;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.dailySectionHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.dailySectionTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.dailySectionTitle h4 {
+  margin: 0;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.dailySectionTitle span {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.dailySectionTools {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+.expandAllButton {
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #fff;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.expandAllButton:hover {
+  background: #f8fafc;
+  color: #0f172a;
+}
+.driverGroupList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 0 auto;
+}
+.driverGroup {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+  overflow: hidden;
+}
+.driverGroupHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  background: #f8fafc;
+  color: #1e293b;
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+.driverGroupHeader:hover {
+  background: #f1f5f9;
+}
+.driverGroupTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.driverGroupTitle strong {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.driverGroupCount {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #334155;
+  font-size: 11px;
+  font-weight: 600;
+}
+.driverGroupBody {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border-top: 1px solid #e2e8f0;
+}
+
 .dailyCard .detailTrigger {
   position: absolute;
   inset: 0;

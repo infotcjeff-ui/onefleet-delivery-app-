@@ -7,7 +7,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowLeft, Bell, ChevronDown, LayoutDashboard, Package, ClipboardList, Warehouse, Boxes, ContactRound, Truck, ShieldCheck, FileText, Users, Settings, ChartNoAxesCombined, Menu, X, LogOut, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Bell, ChevronDown, LayoutDashboard, Package, ClipboardList, Warehouse, Boxes, ContactRound, Truck, ShieldCheck, FileText, Users, Settings, ChartNoAxesCombined, Receipt, Menu, X, LogOut, type LucideIcon } from "lucide-react";
 import { ADMIN_MENU, type AdminMenuGroup, type AdminMenuItem, type AdminMenuLink } from "@/lib/console/admin-menu";
 import { ANIMATION_EASE, MODAL_FADE, SIDEBAR_DRAWER_DURATION } from "@/lib/console/design-tokens";
 import { useBrandLogo } from "@/lib/console/use-brand-logo";
@@ -15,7 +15,7 @@ import { clearClientSession, fetchClientSession, peekClientSession, type ClientS
 
 type Auth = { account: string; role: string };
 type Group = string | null;
-const iconMap: Record<string, LucideIcon> = { LayoutDashboard, Package, ClipboardList, Warehouse, Boxes, ContactRound, Truck, ShieldCheck, FileText, Users, Settings, ChartNoAxesCombined };
+const iconMap: Record<string, LucideIcon> = { LayoutDashboard, Package, ClipboardList, Warehouse, Boxes, ContactRound, Truck, ShieldCheck, FileText, Users, Settings, ChartNoAxesCombined, Receipt };
 
 export type ShellNotification = {
   id: string;
@@ -53,6 +53,7 @@ const TITLE_BY_PATH: Record<string, string> = {
   [`${BASE}/vehicle/insurance/add`]: "車輛保險",
   [`${BASE}/vehicle/licence`]: "車輛牌簿",
   [`${BASE}/vehicle/licence/add`]: "車輛牌簿",
+  [`${BASE}/declarations`]: "申報",
   [`${BASE}/reports`]: "報表",
   [`${BASE}/users`]: "使用者管理",
   [`${BASE}/system-settings`]: "系統設定",
@@ -222,11 +223,11 @@ export function AdminConsoleFrame({ children }: { children: ReactNode }) {
   }, []);
 
   const removeNotification = useCallback((id: string) => {
-    setNotifications((prev) => prev.filter((n) => n.id !== id));
+    setNotifications((prev) => (prev.some((n) => n.id === id) ? prev.filter((n) => n.id !== id) : prev));
   }, []);
 
   const clearNotifications = useCallback(() => {
-    setNotifications([]);
+    setNotifications((prev) => (prev.length === 0 ? prev : []));
   }, []);
 
   useEffect(() => {

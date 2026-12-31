@@ -184,6 +184,7 @@ export function TemplateEditorDialog({ template, users, warehouses, inventory, c
               return stock ? [{ name: stock.name, quantity: existing?.quantity ?? 1, unit: stock.unit ?? "件", inventoryId: stock.id } as DeliveryItem] : [];
             }) })}><SelectTrigger aria-label="倉庫內庫存" data-testid="template-inventory" disabled={!draft.warehouseId}><span className="ui-select-trigger-copy">{inventoryIds.length ? `已選擇 ${inventoryIds.length} 項庫存` : draft.warehouseId ? "請選擇庫存品項" : "請先選擇倉庫"}</span></SelectTrigger><SelectContent>{availableInventory.map((item) => <SelectItem key={item.id} value={item.id}>{item.name} · 現有 {item.quantity ?? 0} {item.unit ?? ""}</SelectItem>)}</SelectContent></Select></label>
             {!availableInventory.length && draft.warehouseId && <p className={styles.assignHint}>此倉庫目前沒有庫存品項。</p>}
+            <p className={styles.assignHint}>建立訂單不會預留庫存，庫存會在指派司機時正式保留並於取貨後扣除。</p>
             {draft.items.length > 0 && <section className="template-inventory-details" aria-label="已選貨品詳細資料"><header><strong>已選貨品</strong><span>{draft.items.length} 項</span></header><div className="template-inventory-details-list">{draft.items.map((line) => {
               const stockId = (line as DeliveryItem & { inventoryId?: string }).inventoryId;
               const stock = availableInventory.find((item) => item.id === stockId);

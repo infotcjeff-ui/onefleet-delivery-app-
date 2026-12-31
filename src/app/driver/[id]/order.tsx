@@ -5,7 +5,7 @@ import { motion } from 'framer-motion';
 import { AlertCircle, ArrowLeft, Camera, ChevronRight, Trash2, Upload, X } from 'lucide-react';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { labels, stages, type Detail, type Proof } from '@/lib/driver-flow';
+import { dispatchRequest, labels, stages, type Detail, type Proof } from '@/lib/driver-flow';
 import { formatTime, formatPoint } from '../flow';
 import { typography } from './typography';
 
@@ -75,6 +75,7 @@ export function Order({ job }: { job: Detail }) {
   const [images, setImages] = useState<string[]>([]);
   const [pendingImage, setPendingImage] = useState<string>('');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -92,6 +93,7 @@ export function Order({ job }: { job: Detail }) {
     setImages([]);
     setPendingImage('');
     setError('');
+    setSubmitting(false);
     setSubmitted(false);
     if (fileRef.current) fileRef.current.value = '';
   }
@@ -120,17 +122,34 @@ export function Order({ job }: { job: Detail }) {
     setPendingImage('');
   }
 
-  function handleSubmit(event: React.FormEvent) {
+  async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
+    if (submitting) return;
     if (!note.trim()) {
       setError('請填寫問題說明');
       return;
     }
     setError('');
-    setSubmitted(true);
-    setTimeout(() => {
-      handleOpenChange(false);
-    }, 900);
+    setSubmitting(true);
+    try {
+      const eventId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `issue-${Date.now()}`;
+      await dispatchRequest(job.id, {
+        action: 'issue',
+        eventId,
+        issueType,
+        note: note.trim(),
+        station: currentStation,
+        images,
+      });
+      setSubmitted(true);
+      setTimeout(() => {
+        handleOpenChange(false);
+      }, 900);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '提交失敗，請檢查網絡後重試。');
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return <Dialog.Root open={open} onOpenChange={handleOpenChange}>
@@ -251,8 +270,8 @@ export function Order({ job }: { job: Detail }) {
               {error && <div role="alert" className={cn(typography.label, 'tw:text-destructive')}>{error}</div>}
 
               <div className="tw:grid tw:grid-cols-2 tw:gap-3 tw:pt-1">
-                <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>取消</Button>
-                <Button type="submit" className="tw:bg-delivery tw:text-card tw:enabled:hover:bg-delivery-hover">確定</Button>
+                <Button type="button" variant="outline" disabled={submitting} onClick={() => handleOpenChange(false)}>取消</Button>
+                <Button type="submit" disabled={submitting} className="tw:bg-delivery tw:text-card tw:enabled:hover:bg-delivery-hover">{submitting ? '提交中…' : '確定'}</Button>
               </div>
             </form>
           )}

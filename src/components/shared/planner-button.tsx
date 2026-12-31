@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 const MODAL_ID = 'MODAL-SMART-ROUTE';
 const Planner = dynamic(() => import('./route-planner'), { loading: () => <div role="status" className="tw:py-8 tw:text-center tw:text-muted-foreground">載入中…</div> });
 
-export function PlannerButton({ date, onSaved, disabled, portal }: { portal: 'admin' | 'driver'; date: string; onSaved: (date: string) => void; disabled?: boolean }) {
+export function PlannerButton({ date, defaultDate, onSaved, disabled, portal }: { portal: 'admin' | 'driver'; date: string; defaultDate?: string; onSaved: (date: string) => void; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState('');
@@ -30,7 +30,7 @@ export function PlannerButton({ date, onSaved, disabled, portal }: { portal: 'ad
   }}>
     <DialogTrigger asChild><Button disabled={disabled} variant="outline" size={portal === 'driver' ? 'default' : 'sm'} className="tw:shrink-0 tw:whitespace-nowrap"><Route size={18} aria-hidden />智慧排單</Button></DialogTrigger>
     {saved && <small role="status" className={portal === 'admin' ? 'tw:sr-only' : 'tw:text-sm tw:col-span-full'}>{saved} 配送順序已儲存</small>}
-    {open && typeof document !== 'undefined' && createPortal(
+    {open && portal === 'admin' && typeof document !== 'undefined' && createPortal(
       <button
         type="button"
         data-modal-id-badge="true"
@@ -67,7 +67,7 @@ export function PlannerButton({ date, onSaved, disabled, portal }: { portal: 'ad
           <DialogDescription>按司機排列當日送貨順序。確認後，司機及管理員會看到相同站序。</DialogDescription>
         </div>
       </DialogHeader>
-      {open && <Planner portal={portal} initialDate={date} setSaving={setSaving} onSaved={day => {
+      {open && <Planner portal={portal} initialDate={date} defaultDate={defaultDate} setSaving={setSaving} onSaved={day => {
         setOpen(false);
         setSaved(day);
         onSaved(day);

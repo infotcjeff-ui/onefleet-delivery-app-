@@ -178,6 +178,22 @@ async function handle(req: NextRequest) {
       db.exec('COMMIT');
       return NextResponse.json({ job: getDetail(db, job), proof });
     }
+    if (action === 'issue') {
+      const issueType = typeof body.issueType === 'string' ? body.issueType.trim().slice(0, 60) : '';
+      const note = typeof body.note === 'string' ? body.note.trim().slice(0, 2000) : '';
+      const station = typeof body.station === 'string' ? body.station.trim().slice(0, 300) : '';
+      const eventId = typeof body.eventId === 'string' && /^[\w-]{1,100}$/.test(body.eventId) ? body.eventId : randomUUID();
+      if (!note) return fail('請填寫問題說明');
+      const rawImages = Array.isArray(body.images) ? body.images : [];
+      if (rawImages.length > 5 || rawImages.some((img: unknown) => !validImage(img))) return fail('圖片格式或數量無效（最多 5 張）');
+      const prior = db.prepare("SELECT action,proof FROM events WHERE id=? AND json_extract(proof,'$.eventId')=?").get(id, eventId);
+      if (prior) return prior.action === 'issue' ? NextResponse.json({ ok: true, issue: JSON.parse(String(prior.proof)) }) : fail('事件編號重複', 409);
+      const savedImages = rawImages.map((img: string, index: number) => (sandbox ? img : saveMedia(id, eventId, `issue-${index + 1}`, img)));
+      const issue = { at: now, eventId, issueType: issueType || '其他', note, station: station || undefined, images: savedImages };
+      db.prepare('INSERT INTO events VALUES(?,?,?)').run(id, 'issue', JSON.stringify(issue));
+      db.exec('COMMIT');
+      return NextResponse.json({ ok: true, issue });
+    }
     if (action === 'comment') {
       if (job.stage !== 'completed') return fail('配送尚未完成', 409);
       const text = typeof body.text === 'string' ? body.text.trim() : '';

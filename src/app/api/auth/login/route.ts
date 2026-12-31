@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { authenticate, initializeUsers, sessionSecret } from '@/lib/users-server';
+import { authenticate, identity, initializeUsers, sessionSecret } from '@/lib/users-server';
 
 export const runtime = "nodejs";
 
@@ -28,6 +28,29 @@ export async function POST(request: NextRequest) {
   const role = audience === 'admin' ? 'Admin' : 'Driver';
   const version = await authenticate(account, password, role);
   if (!version) {
+    const existing = await identity(account);
+    if (existing && existing.role !== role) {
+      if (existing.role === "Driver") {
+        return NextResponse.json(
+          {
+            error: "此帳號為司機帳戶，請前往司機登入頁面。",
+            portalUrl: "/login/driver",
+            portalLabel: "前往司機登入",
+          },
+          { status: 403 },
+        );
+      }
+      if (existing.role === "Admin") {
+        return NextResponse.json(
+          {
+            error: "此帳號為管理員帳戶，請前往系統管理員登入頁面。",
+            portalUrl: "/login",
+            portalLabel: "前往管理員登入",
+          },
+          { status: 403 },
+        );
+      }
+    }
     return NextResponse.json({ error: audience === "driver" ? "司機帳號或密碼錯誤。" : "管理員帳號或密碼錯誤。" }, { status: 401 });
   }
 

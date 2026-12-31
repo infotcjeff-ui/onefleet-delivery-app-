@@ -4,7 +4,7 @@ import { ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Clock3, Ellipsis, FileSpreadsheet, FileText, PenLine, Printer, Search, Truck } from "lucide-react";
+import { ChevronDown, ChevronRight, Clock3, Ellipsis, FileSpreadsheet, FileText, PenLine, Printer, Search, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PlannerButton } from '@/components/shared/planner-button';
 import { invalidateCache } from '@/lib/console/client-cache';
@@ -31,6 +31,7 @@ type Message = { text: string; tone: "success" | "error" };
 
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 export default function DispatchPage() {
   const router = useRouter();
@@ -104,7 +105,9 @@ export default function DispatchPage() {
   const [importingExcel, setImportingExcel] = useState(false);
   const [assignJobs, setAssignJobs] = useState<AssignJobInput[] | null>(null);
   const [filter, setFilter] = useState<(typeof statuses)[number]>("全部");
-  const [dailyPage, setDailyPage] = useState(1);
+  const [listTab, setListTab] = useState<"templates" | "completed">("templates");
+  const [completedQuery, setCompletedQuery] = useState("");
+  const [collapsedDrivers, setCollapsedDrivers] = useState<Record<string, boolean>>({});
   const detailTrigger = useRef<HTMLButtonElement | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
   const detail = detailId ? allDispatches.find((row) => row.id === detailId) : undefined;
@@ -126,19 +129,21 @@ export default function DispatchPage() {
   const [loadingDrivers, setLoadingDrivers] = useState(true);
   const [driversError, setDriversError] = useState("");
   const shellNotifications = useShellNotifications();
+  const pushNotification = shellNotifications?.pushNotification;
+  const removeNotification = shellNotifications?.removeNotification;
 
   useEffect(() => {
-    if (!shellNotifications) return;
+    if (!pushNotification || !removeNotification) return;
     if (driversError) {
-      shellNotifications.pushNotification({
+      pushNotification({
         id: "dispatch-drivers-error",
         title: `${driversError} 指派前請重新整理。`,
         tone: "error",
       });
     } else {
-      shellNotifications.removeNotification("dispatch-drivers-error");
+      removeNotification("dispatch-drivers-error");
     }
-  }, [driversError, shellNotifications]);
+  }, [driversError, pushNotification, removeNotification]);
 
   useEffect(() => {
     let active = true;
@@ -189,15 +194,71 @@ export default function DispatchPage() {
     } finally { saving.current = false; }
   }
 
+  const driverNameMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const user of orderUsers) {
+      if (user.account && user.name) map.set(user.account, user.name);
+    }
+    return map;
+  }, [orderUsers]);
+  const driverLabel = (account?: string) => (account ? (driverNameMap.get(account) || account) : "未指派");
+
   const filteredTemplates = useMemo(() => templates.filter((row) => `${row.deliveryId ?? ""} ${row.id} ${row.sender} ${row.recipient} ${row.address} ${row.items.map((item) => item.name).join(" ")}`.toLowerCase().includes(query.toLowerCase())), [templates, query]);
+  const completedDispatches = useMemo(() =>
+    allDispatches
+      .filter((row) => isCompletedStatus(row.status))
+      .sort((a, b) => (b.dispatchDate || "").localeCompare(a.dispatchDate || "") || (b.updatedAt || b.time || "").localeCompare(a.updatedAt || a.time || "")),
+    [allDispatches]
+  );
+  const filteredCompletedDispatches = useMemo(() => {
+    const q = completedQuery.trim().toLowerCase();
+    if (!q) return completedDispatches;
+    return completedDispatches.filter((row) =>
+      `${row.id} ${row.templateId} ${row.sender} ${row.recipient} ${row.address} ${row.driver} ${driverNameMap.get(row.driver) ?? ""} ${row.dispatchDate} ${row.items.map((item) => item.name).join(" ")}`.toLowerCase().includes(q)
+    );
+  }, [completedDispatches, completedQuery, driverNameMap]);
   const testTemplates = (sandbox ?? []).filter(row => `${row.templateId} ${row.id} ${row.sender} ${row.recipient} ${row.address} ${row.items.map(i => i.name).join(' ')}`.toLowerCase().includes(query.toLowerCase()));
+  const dateDispatchesByTemplate = useMemo(() => {
+    const map = new Map<string, DispatchRecord[]>();
+    for (const row of allDispatches) {
+      if (row.dispatchDate !== selectedDate || row.status === "已取消") continue;
+      const list = map.get(row.templateId) ?? [];
+      list.push(row);
+      map.set(row.templateId, list);
+    }
+    return map;
+  }, [allDispatches, selectedDate]);
   const matchingDailyRows = allDispatches.filter((row) => row.dispatchDate === selectedDate && (filter === "全部" || row.status === filter));
   if (matchingDailyRows.some(row => row.stopSequence)) {
     matchingDailyRows.sort((a, b) => a.driver.localeCompare(b.driver, 'zh-HK') || (a.stopSequence ?? Infinity) - (b.stopSequence ?? Infinity));
   }
-  const dailyPageCount = Math.max(1, Math.ceil(matchingDailyRows.length / 3));
-  const safeDailyPage = Math.min(dailyPage, dailyPageCount);
-  const selectedRows = matchingDailyRows.slice((safeDailyPage - 1) * 3, safeDailyPage * 3);
+  const groupedDailyRows = useMemo(() => {
+    const groups = new Map<string, DispatchRecord[]>();
+    for (const row of matchingDailyRows) {
+      const driverKey = row.driver || "未指派";
+      const list = groups.get(driverKey) ?? [];
+      list.push(row);
+      groups.set(driverKey, list);
+    }
+    return Array.from(groups.entries()).sort(([a], [b]) => {
+      if (a === "未指派") return 1;
+      if (b === "未指派") return -1;
+      return a.localeCompare(b, "zh-HK");
+    }).map(([driver, rows]) => ({
+      driver,
+      rows: [...rows].sort((a, b) => (a.stopSequence ?? Infinity) - (b.stopSequence ?? Infinity) || (a.time || "").localeCompare(b.time || "")),
+    }));
+  }, [matchingDailyRows]);
+  const allGroupsExpanded = groupedDailyRows.length > 0 && groupedDailyRows.every((g) => !collapsedDrivers[g.driver]);
+  const toggleAllGroups = () => {
+    if (allGroupsExpanded) {
+      const next: Record<string, boolean> = {};
+      for (const g of groupedDailyRows) next[g.driver] = true;
+      setCollapsedDrivers(next);
+    } else {
+      setCollapsedDrivers({});
+    }
+  };
   const monthPrefix = selectedDate.slice(0, 7);
   const monthDispatches = allDispatches.filter((row) => row.dispatchDate.startsWith(monthPrefix) && row.status !== "已取消");
   const totals = { assigned: 0, pending: 0, completed: 0 };
@@ -366,7 +427,7 @@ export default function DispatchPage() {
 
   function selectDate(date: string) {
     setSelectedDate(date);
-    setDailyPage(1);
+    setCollapsedDrivers({});
   }
 
   function changeMonth(delta: number) {
@@ -380,7 +441,38 @@ export default function DispatchPage() {
     <div className="stats-grid"><Stat label="永久單" value={templates.length} icon={<FileText size={19}/>}/><Stat label="本月待指派" value={unassigned} icon={<Clock3 size={19}/>} tone="amber"/><Stat label="本月進行中" value={inProgress} icon={<Truck size={19}/>} tone="blue"/></div>
     {catalogError && <ConsoleToast tone="error" text={`資料載入失敗：${catalogError}`} testId="catalog-error" onRetry={() => void Promise.all([refreshTemplates(), refreshResources()])} />}
     {message && <ConsoleToast tone={message.tone} text={message.text} onDismiss={() => setMessage(null)} testId="dispatch-message" />}
-    <div className="dispatch-workspace"><section className="dispatch-list-card"><header className="dispatch-card-header tw:flex-wrap tw:gap-2"><div><span className="dispatch-card-icon"><FileText size={17}/></span><div><h3>配送單列表</h3></div></div>
+    <div className="dispatch-workspace"><section className="dispatch-list-card"><header className="dispatch-card-header tw:flex-wrap tw:gap-2"><div><span className="dispatch-card-icon"><FileText size={17}/></span><div className="tw:flex tw:items-center tw:gap-2" role="tablist" aria-label="配送單檢視切換">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={listTab === "templates"}
+          onClick={() => setListTab("templates")}
+          className={cn(
+            "tw:cursor-pointer tw:rounded-md tw:border tw:border-solid tw:px-3 tw:py-1.5 tw:text-sm tw:font-medium tw:transition-colors",
+            listTab === "templates"
+              ? "tw:border-primary tw:bg-primary/10 tw:text-primary"
+              : "tw:border-transparent tw:bg-transparent tw:text-muted-foreground tw:hover:bg-muted/60 tw:hover:text-foreground"
+          )}
+          data-testid="tab-templates"
+        >
+          配送單列表 ({templates.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={listTab === "completed"}
+          onClick={() => { setListTab("completed"); setSelectedTemplateIds([]); }}
+          className={cn(
+            "tw:cursor-pointer tw:rounded-md tw:border tw:border-solid tw:px-3 tw:py-1.5 tw:text-sm tw:font-medium tw:transition-colors",
+            listTab === "completed"
+              ? "tw:border-primary tw:bg-primary/10 tw:text-primary"
+              : "tw:border-transparent tw:bg-transparent tw:text-muted-foreground tw:hover:bg-muted/60 tw:hover:text-foreground"
+          )}
+          data-testid="tab-completed"
+        >
+          已完成配送單 ({completedDispatches.length})
+        </button>
+      </div></div>
       <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
         {sandbox && <>
           <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void changeTests(false)}>新增測試配送單</Button>
@@ -388,23 +480,62 @@ export default function DispatchPage() {
         </>}
         <button className="console-button console-button-primary" onClick={() => setChoosingOrderMode(true)} data-testid="new-template">＋ 新增訂單</button>
       </div></header>
-      <div className="dispatch-toolbar"><div className="search-box"><Search size={16} aria-hidden="true"/><input value={query} onChange={(event) => { setQuery(event.target.value); setSelectedTemplateIds([]); }} placeholder="搜尋配送單 ID、寄件人、收件人或地址" aria-label="搜尋配送單"/>{query && <button onClick={() => { setQuery(""); setSelectedTemplateIds([]); }} aria-label="清除搜尋">×</button>}</div>{selectedTemplateIds.length > 0 && <div className="template-batch-actions"><span>已選 {selectedTemplateIds.length} 筆</span><button type="button" className="console-button" onClick={() => openAssignForTemplates(selectedTemplateIds)} data-testid="batch-assign">批次指派</button><button type="button" className="console-button template-delete-button" onClick={batchDelete}>批次刪除</button></div>}</div>
-      <div className="delivery-table-wrap"><table className="delivery-table template-list-table"><thead><tr><th className="template-select-column"><input type="checkbox" aria-label="全選篩選結果" disabled={!filteredTemplates.length} ref={(input) => { if (input) input.indeterminate = selectedTemplateIds.length > 0 && selectedTemplateIds.length < filteredTemplates.length; }} checked={filteredTemplates.length > 0 && filteredTemplates.length === selectedTemplateIds.length} onChange={(event) => setSelectedTemplateIds(event.target.checked ? filteredTemplates.map((row) => row.id) : [])}/></th><th>配送單 ID</th><th>路線</th><th>寄件公司</th><th>倉庫</th><th>庫存</th><th>客戶</th><th>操作</th></tr></thead><tbody>{testTemplates.map(row => <tr key={row.id}>
+      {listTab === "templates" ? <>
+      <div className={`dispatch-toolbar ${styles.toolbar}`}><div className="search-box"><Search size={16} aria-hidden="true"/><input value={query} onChange={(event) => { setQuery(event.target.value); setSelectedTemplateIds([]); }} placeholder="搜尋配送單 ID、寄件人、收件人或地址" aria-label="搜尋配送單"/>{query && <button onClick={() => { setQuery(""); setSelectedTemplateIds([]); }} aria-label="清除搜尋">×</button>}</div></div>
+      {selectedTemplateIds.length > 0 && <div className={styles.batchBar} role="region" aria-label="批次操作">
+        <div className={styles.batchMeta}>
+          <span className={styles.batchCount}>已選 <strong>{selectedTemplateIds.length}</strong> 筆</span>
+          <button type="button" className={styles.batchClear} onClick={() => setSelectedTemplateIds([])}>取消選取</button>
+        </div>
+        <div className={styles.batchButtons}>
+          <button type="button" className={styles.batchDeleteBtn} onClick={batchDelete}>刪除</button>
+          <button type="button" className={styles.batchAssignBtn} onClick={() => openAssignForTemplates(selectedTemplateIds)} data-testid="batch-assign">指派司機</button>
+        </div>
+      </div>}
+      <div className="delivery-table-wrap"><table className="delivery-table template-list-table"><thead><tr><th className="template-select-column"><input type="checkbox" aria-label="全選篩選結果" disabled={!filteredTemplates.length} ref={(input) => { if (input) input.indeterminate = selectedTemplateIds.length > 0 && selectedTemplateIds.length < filteredTemplates.length; }} checked={filteredTemplates.length > 0 && filteredTemplates.length === selectedTemplateIds.length} onChange={(event) => setSelectedTemplateIds(event.target.checked ? filteredTemplates.map((row) => row.id) : [])}/></th><th>配送單 ID</th><th>路線</th><th>寄件公司</th><th>倉庫</th><th>庫存</th><th>客戶</th><th>{selectedDate === today ? "今日派單狀態" : "當日派單狀態"}</th><th>操作</th></tr></thead><tbody>{testTemplates.map(row => <tr key={row.id}>
         <td/><td className="template-order-number">{row.templateId}</td>
         <td><div className="route-cell"><strong>{row.sender} → {row.recipient}</strong><span>{row.address}</span><small>{row.items.map(item => `${item.name} × ${item.quantity}${item.unit ?? ''}`).join('、')}</small></div></td>
         <td>{row.sender}</td><td>{warehouses.find(item => item.id === row.warehouseId)?.name || row.pickupAddress || '—'}</td><td>—</td><td>{row.recipient}</td>
+        <td><div className={styles.todayStatusCell}><span className={`status-pill ${dispatchStatusClass(row.status)}`}>{row.status}</span>{row.driver && <small>{driverLabel(row.driver)}</small>}</div></td>
         <td><Button size="sm" variant="ghost" onClick={() => setDetailId(row.id)}>查看</Button></td>
-      </tr>)}{filteredTemplates.map((row) => <tr key={row.id} className={selectedTemplateIds.includes(row.id) ? "template-row-selected" : ""}><td className="template-select-column"><input type="checkbox" aria-label={`選取配送單 ${row.deliveryId || row.id}`} checked={selectedTemplateIds.includes(row.id)} onChange={(event) => setSelectedTemplateIds((selected) => event.target.checked ? [...selected, row.id] : selected.filter((id) => id !== row.id))}/></td><td className="template-order-number">{row.deliveryId || row.id}</td><td><div className="route-cell"><strong>{row.sender} → {row.recipient}</strong><span>{row.address}</span>{row.items.length > 0 && <small>{row.items.map((item) => `${item.name} × ${item.quantity}${item.unit ?? ""}`).join("、")}</small>}</div></td>
+      </tr>)}{filteredTemplates.map((row) => {
+        const dayMatches = dateDispatchesByTemplate.get(row.id) ?? [];
+        const latestDispatch = dayMatches[0];
+        return <tr key={row.id} className={selectedTemplateIds.includes(row.id) ? "template-row-selected" : ""}><td className="template-select-column"><input type="checkbox" aria-label={`選取配送單 ${row.deliveryId || row.id}`} checked={selectedTemplateIds.includes(row.id)} onChange={(event) => setSelectedTemplateIds((selected) => event.target.checked ? [...selected, row.id] : selected.filter((id) => id !== row.id))}/></td><td className="template-order-number">{row.deliveryId || row.id}</td><td><div className="route-cell"><strong>{row.sender} → {row.recipient}</strong><span>{row.address}</span>{row.items.length > 0 && <small>{row.items.map((item) => `${item.name} × ${item.quantity}${item.unit ?? ""}`).join("、")}</small>}</div></td>
         <td>{row.sender}</td>
         <td>{warehouses.find((item) => item.id === row.warehouseId)?.name || "—"}</td><td>{(row.inventoryIds ?? []).map((id) => { const item = inventory.find((entry) => entry.id === id); return item ? `${item.name} × ${item.quantity ?? 0}${item.unit ?? ""}` : ""; }).filter(Boolean).join("、") || "—"}</td><td>{customers.find((item) => item.id === row.customerId)?.name || "—"}</td>
+        <td>{latestDispatch ? <div className={styles.todayStatusCell}><span className={`status-pill ${dispatchStatusClass(latestDispatch.status)}`}>{latestDispatch.status}{dayMatches.length > 1 ? ` ×${dayMatches.length}` : ""}</span>{latestDispatch.driver && <small>{driverLabel(latestDispatch.driver)}</small>}</div> : <span className={styles.undispatchedBadge}>未派單</span>}</td>
         <td><RowActions label={`配送單 ${row.deliveryId} 操作`} open={openMenuId === row.id}
           onToggle={(open) => setOpenMenuId(open ? row.id : null)} actions={[
             { label: '指派', run: () => openAssignForTemplates([row.id]) },
             { label: '列印送貨單', run: () => printDeliveryNote(row) },
             { label: '更改', run: () => setEditingTemplate(row) },
             { label: '刪除', danger: true, run: () => void deleteTemplate(row) },
-          ]} /></td></tr>)}</tbody></table>{!testTemplates.length && filteredTemplates.length === 0 && <div className="dispatch-empty"><span>▤</span><strong>{ready ? "沒有永久單" : "載入中…"}</strong><p>永久單列表固定顯示主檔；選日期不會改變此列表。</p><button className="console-button console-button-primary" onClick={() => setChoosingOrderMode(true)}>新增訂單</button></div>}</div>
+          ]} /></td></tr>;
+      })}</tbody></table>{!testTemplates.length && filteredTemplates.length === 0 && <div className="dispatch-empty"><span>▤</span><strong>{ready ? "沒有永久單" : "載入中…"}</strong><p>永久單列表固定顯示主檔；選日期不會改變此列表。</p><button className="console-button console-button-primary" onClick={() => setChoosingOrderMode(true)}>新增訂單</button></div>}</div>
       <footer className="dispatch-list-footer"><span>顯示 {filteredTemplates.length} / {templates.length} 筆永久單</span><span>派發目標日期：{selectedDate}</span></footer>
+      </> : <>
+      <div className={`dispatch-toolbar ${styles.toolbar}`}><div className="search-box"><Search size={16} aria-hidden="true"/><input value={completedQuery} onChange={(event) => setCompletedQuery(event.target.value)} placeholder="搜尋派單編號、日期、寄件人、收件人、地址或司機" aria-label="搜尋已完成配送單"/>{completedQuery && <button onClick={() => setCompletedQuery("")} aria-label="清除搜尋">×</button>}</div></div>
+      <div className="delivery-table-wrap"><table className="delivery-table template-list-table"><thead><tr><th>派單編號</th><th>日期</th><th>路線</th><th>司機 / 車輛</th><th>狀態</th><th>操作</th></tr></thead><tbody>{filteredCompletedDispatches.map((row) => {
+        const vehiclePlate = vehicles.find((vehicle) => vehicle.id === row.vehicleId)?.plate || row.plate || "未選車輛";
+        return <tr key={row.id} data-testid={`completed-row-${row.id}`}>
+          <td className="template-order-number"><div className="tw:grid tw:gap-0.5"><strong>{row.id}</strong>{row.templateId && <small className="tw:text-xs tw:text-muted-foreground">範本：{row.templateId}</small>}</div></td>
+          <td><div className="tw:grid tw:gap-0.5"><span>{row.dispatchDate}</span>{row.time && <small className="tw:text-xs tw:text-muted-foreground">{row.time}</small>}</div></td>
+          <td><div className="route-cell"><strong>{row.sender} → {row.recipient}</strong><span>{row.address}</span>{row.items.length > 0 && <small>{row.items.map((item) => `${item.name} × ${item.quantity}${item.unit ?? ""}`).join("、")}</small>}</div></td>
+          <td><div className="tw:grid tw:gap-0.5"><span>{driverLabel(row.driver)}</span><small className="tw:text-xs tw:text-muted-foreground">{vehiclePlate}</small></div></td>
+          <td><span className={`status-pill ${dispatchStatusClass(row.status)}`}>{row.status}</span></td>
+          <td><div className="tw:flex tw:items-center tw:gap-1.5">
+            <Button type="button" size="sm" variant="outline" onClick={(event) => { detailTrigger.current = event.currentTarget; setDetailId(row.id); }}>查看詳情</Button>
+            <Button asChild size="sm" variant="ghost">
+              <Link href={`/onefleet-system-delivery-admin/dispatch/${encodeURIComponent(row.id)}/delivery-note`} aria-label={`列印 ${row.id} 送貨單`}>
+                <Printer size={14} />
+              </Link>
+            </Button>
+          </div></td>
+        </tr>;
+      })}</tbody></table>{filteredCompletedDispatches.length === 0 && <div className="dispatch-empty"><span>✓</span><strong>{completedQuery ? "找不到符合的已完成配送單" : "目前沒有已完成的配送單"}</strong><p>{completedQuery ? "請嘗試其他關鍵字，或清除搜尋條件。" : "當每日派單狀態更新為已完成或已簽收後，將會顯示在此處。"}</p></div>}</div>
+      <footer className="dispatch-list-footer"><span>顯示 {filteredCompletedDispatches.length} / {completedDispatches.length} 筆已完成配送單</span><span>跨日期顯示所有已完成紀錄</span></footer>
+      </>}
     </section>
     <aside className={`calendar-card ${styles.calendar}`}>
       <header className="calendar-header">
@@ -425,27 +556,43 @@ export default function DispatchPage() {
       <div className="calendar-summary">
         {categories.map(({ key, label }) => <div key={key}><strong>{totals[key]}</strong><span>{label}</span></div>)}
       </div>
-      <div className="calendar-deliveries"><header className="daily-dispatch-heading"><h4>{selectedDate} 每日派單</h4><div className="daily-dispatch-tools"><label className="daily-filter-control"><select value={filter} onChange={(event) => { setFilter(event.target.value as (typeof statuses)[number]); setDailyPage(1); }} aria-label="篩選每日派單狀態">{statuses.map((status) => <option key={status} value={status}>{status}</option>)}</select></label><PlannerButton portal="admin" date={today} onSaved={date => {
+      <div className={styles.dailySection}><header className={styles.dailySectionHeader}><div className={styles.dailySectionTitle}><h4>{selectedDate} 每日派單</h4><span>{matchingDailyRows.length} 單</span></div><div className={styles.dailySectionTools}>{groupedDailyRows.length > 1 && <button type="button" className={styles.expandAllButton} onClick={toggleAllGroups}>{allGroupsExpanded ? "全部收合" : "全部展開"}</button>}<Select value={filter} onValueChange={(value) => { if (value) setFilter(value as (typeof statuses)[number]); }}><SelectTrigger aria-label="篩選每日派單狀態" className="tw:h-8 tw:w-auto tw:min-w-[88px] tw:whitespace-nowrap tw:text-xs"><SelectValue /></SelectTrigger><SelectContent className="tw:w-36 tw:min-w-[136px] tw:max-h-none">{statuses.map((status) => <SelectItem key={status} value={status} className="tw:whitespace-nowrap tw:text-xs">{status}</SelectItem>)}</SelectContent></Select><PlannerButton portal="admin" date={today} defaultDate={selectedDate} onSaved={date => {
         selectDate(date);
         setFilter('全部');
         setMessage({ tone: 'success', text: `${date} 配送順序已儲存` });
         invalidateCache('dispatch:');
         void reloadDailyRows().catch(() => setMessage({ tone: 'error', text: '已儲存排序，請重新整理派單列表。' }));
         if (sandbox) window.dispatchEvent(new Event('onefleet:route-saved'));
-      }} /></div></header><div className="calendar-delivery-list">{selectedRows.map((row) => {
-        const warehouse = warehouses.find((item) => item.id === (row as ExtendedDispatchRecord).warehouseId);
-        return <article key={row.id} className={`calendar-delivery-row calendar-delivery-card ${styles.dailyCard}`} data-testid={`daily-row-${row.id}`}>
-          <button type="button" className={styles.detailTrigger} aria-haspopup="dialog" aria-label={`查看每日派單 ${row.id} 詳情`} onClick={(event) => { detailTrigger.current = event.currentTarget; setDetailId(row.id); }} />
-          <span className={styles.dailyInfo}>
-            <strong>{row.stopSequence && `第 ${row.stopSequence} 站 · `}{row.time} · {row.id}</strong>
-            {row.estimatedArrival && <small>預計 {row.estimatedArrival} 抵達</small>}
-            <small>司機：{row.driver || '未指派'}</small>
-            <small>取貨地址：{row.pickupAddress || warehouse?.address || '—'}</small>
-            <small>送貨地址：{row.address || '—'}</small>
-          </span>
-          <span className={`status-pill tw:self-center ${dispatchStatusClass(row.status)}`}>{row.status}</span>
-        </article>;
-      })}{selectedRows.length === 0 && <p className="calendar-delivery-empty">{matchingDailyRows.length ? "此狀態沒有每日派單" : "當日暫無派單"}</p>}{matchingDailyRows.length > 3 && <nav className="daily-pagination" aria-label="每日派單分頁"><button type="button" disabled={safeDailyPage <= 1} onClick={() => setDailyPage((page) => Math.max(1, page - 1))}>上一頁</button><span>第 {safeDailyPage} / {dailyPageCount} 頁</span><button type="button" disabled={safeDailyPage >= dailyPageCount} onClick={() => setDailyPage((page) => Math.min(dailyPageCount, page + 1))}>下一頁</button></nav>}</div></div>
+      }} /></div></header><div className={styles.driverGroupList}>{groupedDailyRows.map(({ driver, rows }) => {
+        const expanded = !collapsedDrivers[driver];
+        return <section key={driver} className={styles.driverGroup} data-testid={`driver-group-${driver}`}>
+          <button type="button" className={styles.driverGroupHeader} aria-expanded={expanded} onClick={() => setCollapsedDrivers((prev) => ({ ...prev, [driver]: expanded }))}>
+            <span className={styles.driverGroupTitle}>
+              {expanded ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />}
+              <strong>{driverLabel(driver)}</strong>
+            </span>
+            <span className={styles.driverGroupCount}>{rows.length} 單</span>
+          </button>
+          {expanded && <div className={styles.driverGroupBody}>{rows.map((row) => {
+            const warehouse = warehouses.find((item) => item.id === (row as ExtendedDispatchRecord).warehouseId);
+            return <article key={row.id} className={`calendar-delivery-row calendar-delivery-card ${styles.dailyCard}`} data-testid={`daily-row-${row.id}`}>
+              <button type="button" className={styles.detailTrigger} aria-haspopup="dialog" aria-label={`查看每日派單 ${row.id} 詳情`} onClick={(event) => { detailTrigger.current = event.currentTarget; setDetailId(row.id); }} />
+              <span className={styles.dailyInfo}>
+                <strong>{row.stopSequence && `第 ${row.stopSequence} 站 · `}{row.time} · {row.id}</strong>
+                {row.estimatedArrival && <small>預計 {row.estimatedArrival} 抵達</small>}
+                <small>取貨地址：{row.pickupAddress || warehouse?.address || '—'}</small>
+                <small>送貨地址：{row.address || '—'}</small>
+                {row.items.length > 0 ? row.items.map((item, index) => (
+                  <small key={`${item.inventoryId || item.name}-${index}`}>
+                    貨品：{item.name || '—'} · 重量：{item.weight !== undefined && item.weight !== '' ? (typeof item.weight === 'number' ? `${item.weight} kg` : item.weight) : '—'} · 數量：{item.quantity}{item.unit ? ` ${item.unit}` : ''}
+                  </small>
+                )) : <small>貨品：— · 重量：— · 數量：—</small>}
+              </span>
+              <span className={`status-pill tw:self-center ${dispatchStatusClass(row.status)}`}>{row.status}</span>
+            </article>;
+          })}</div>}
+        </section>;
+      })}{groupedDailyRows.length === 0 && <p className="calendar-delivery-empty">{matchingDailyRows.length ? "此狀態沒有每日派單" : "當日暫無派單"}</p>}</div></div>
     </aside></div>
     <Dialog open={!!detail} onOpenChange={(open) => { if (!open) setDetailId(null); }}>
       {detail && <DialogContent className="tw:max-w-2xl tw:gap-6 tw:text-sm tw:wrap-anywhere"
@@ -466,7 +613,7 @@ export default function DispatchPage() {
           {[
             ['寄件人', detail.sender], ['收件人', detail.recipient],
             ['取貨地址', detail.pickupAddress || detailWarehouse?.address], ['送貨地址', detail.address],
-            ['司機', detail.driver || '未指派'], ['車輛', vehicles.find((vehicle) => vehicle.id === detail.vehicleId)?.plate || detail.plate || '未選車輛'],
+            ['司機', detail.driver ? driverLabel(detail.driver) : '未指派'], ['車輛', vehicles.find((vehicle) => vehicle.id === detail.vehicleId)?.plate || detail.plate || '未選車輛'],
             ['倉庫', detailWarehouse?.name], ['來源範本', detail.templateId],
           ].map(([label, value]) => <div key={label} className="tw:min-w-0">
             <dt className="tw:text-xs tw:text-muted-foreground">{label}</dt>

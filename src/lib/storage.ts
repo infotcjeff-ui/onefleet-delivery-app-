@@ -85,6 +85,10 @@ export function proofMediaRoot(): string {
   return storePath('proofs', join(developmentRoot(), 'proofs'));
 }
 
+export function declarationsRoot(): string {
+  return storePath('declarations', join(developmentRoot(), 'declarations'));
+}
+
 function isWithin(parent: string, child: string): boolean {
   const rel = relative(parent, child);
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));

@@ -9,6 +9,7 @@ export type PlannerJob = {
   driver: string;
   date: string;
   address: string;
+  pickupAddress?: string;
   label: string;
   version: string;
   sequence?: number;
@@ -96,6 +97,7 @@ export function readPlannerJobs(jobs: Job[]): PlannerJob[] {
       driver: job.driver,
       date: job.dispatchDate,
       address: job.address,
+      ...(job.pickupAddress?.trim() ? { pickupAddress: job.pickupAddress.trim() } : {}),
       label: job.recipient || job.address,
       version: plannerVersion(job),
       ...(Number.isInteger(job.stopSequence) && job.stopSequence! > 0 ? { sequence: job.stopSequence } : {}),

@@ -11,6 +11,7 @@ import { clearClientSession } from "@/lib/auth-session-client";
 export function LoginForm({ audience }: { audience: "admin" | "driver" }) {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
+  const [portalHint, setPortalHint] = useState<{ url: string; label: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [account, setAccount] = useState("");
@@ -31,6 +32,7 @@ export function LoginForm({ audience }: { audience: "admin" | "driver" }) {
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
+    setPortalHint(null);
     setLoading(true);
     const formData = new FormData(event.currentTarget);
     const submittedAccount = String(formData.get("account") ?? "").trim();
@@ -42,10 +44,13 @@ export function LoginForm({ audience }: { audience: "admin" | "driver" }) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ account: submittedAccount, password, audience, rememberMe }),
         });
-        const result = await response.json() as { error?: string; redirectTo?: string };
+        const result = await response.json() as { error?: string; redirectTo?: string; portalUrl?: string; portalLabel?: string };
         if (!response.ok || !result.redirectTo) {
           setLoading(false);
           setError(result.error ?? (isDriver ? "司機帳號或密碼錯誤。" : "管理員帳號或密碼錯誤。"));
+          if (result.portalUrl && result.portalLabel) {
+            setPortalHint({ url: result.portalUrl, label: result.portalLabel });
+          }
           return;
         }
         clearClientSession();
@@ -58,7 +63,7 @@ export function LoginForm({ audience }: { audience: "admin" | "driver" }) {
   }
 
   return (
-    <main className="page-shell">
+    <main className={`page-shell${isDriver ? " page-shell-driver" : ""}`}>
       <motion.section className="login-card" aria-label={`OneFleet ${isDriver ? "司機" : "系統管理員"}登入`} initial={{ opacity: 0, y: 18, scale: .98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: .55, ease: "easeOut" }}>
         <div className="card-inner">
           <header className="brand">
@@ -83,7 +88,18 @@ export function LoginForm({ audience }: { audience: "admin" | "driver" }) {
               <label className="remember"><input type="checkbox" checked={rememberMe} onChange={(event) => setRememberMe(event.target.checked)} /> 記住我</label>
               <a className="forgot" href="#forgot-password">忘記密碼？</a>
             </div>
-            {error && <p className="error" role="alert">{error}</p>}
+            {error && (
+              <div role="alert">
+                <p className="error">{error}</p>
+                {portalHint && (
+                  <p style={{ marginTop: 6, fontSize: 13 }}>
+                    <Link href={portalHint.url} style={{ color: "#1d4ed8", textDecoration: "underline", fontWeight: 500 }}>
+                      {portalHint.label} →
+                    </Link>
+                  </p>
+                )}
+              </div>
+            )}
             <button className="submit" type="submit" disabled={loading} aria-busy={loading}>{loading ? <span className="login-progress"><span className="login-spinner" aria-hidden="true"/>正在驗證登入資料…</span> : "登入"}</button>
             {loading && <p className="login-status" role="status">驗證成功後將安全轉入系統</p>}
             {!isDriver && (

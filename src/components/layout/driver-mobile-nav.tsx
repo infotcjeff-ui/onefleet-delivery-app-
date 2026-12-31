@@ -2,20 +2,22 @@
 
 import { startTransition, useLayoutEffect, useOptimistic, useRef, useState, type PointerEvent } from 'react';
 import { motion, useReducedMotion, useSpring, useTransform, useVelocity } from 'framer-motion';
-import { ClipboardList, Home } from 'lucide-react';
+import { ClipboardList, Home, Settings } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
 const tabs = [
   { label: '主頁', icon: Home, href: '/driver' },
   { label: '配送單', icon: ClipboardList, href: '/driver/deliveries' },
+  { label: '設定', icon: Settings, href: '/driver/settings' },
 ];
 const spring = { stiffness: 440, damping: 34, restDelta: 0.001, restSpeed: 0.01 };
 type Gesture = { id: number; start: number; origin: number; width: number; moved: boolean };
 
 export default function DriverMobileNav({ pathname }: { pathname: string }) {
   const router = useRouter();
-  const [active, select] = useOptimistic(pathname === '/driver' ? 0 : 1);
+  const initialIndex = pathname === '/driver' ? 0 : pathname.startsWith('/driver/settings') ? 2 : 1;
+  const [active, select] = useOptimistic(initialIndex);
   const reduced = useReducedMotion();
   const gesture = useRef<Gesture | null>(null);
   const suppressClick = useRef(false);
@@ -51,7 +53,7 @@ export default function DriverMobileNav({ pathname }: { pathname: string }) {
       drag.moved = true;
       setDragging(true);
     }
-    position.jump(Math.max(0, Math.min(1, drag.origin + delta / drag.width)));
+    position.jump(Math.max(0, Math.min(tabs.length - 1, drag.origin + delta / drag.width)));
   }
 
   function finish(event: PointerEvent<HTMLAnchorElement>) {
@@ -75,7 +77,7 @@ export default function DriverMobileNav({ pathname }: { pathname: string }) {
         <motion.span aria-hidden style={{ x, scaleX: reduced ? 1 : stretch }}
           animate={{ scale: dragging && !reduced ? 1.04 : 1, opacity: dragging ? 1 : 0.8 }}
           transition={reduced ? { duration: 0 } : { type: 'spring', ...spring }}
-          className="tw:pointer-events-none tw:absolute tw:inset-y-0 tw:left-0 tw:w-1/2 tw:rounded-full tw:border tw:border-solid tw:border-primary-foreground/25 tw:bg-primary-foreground/25 tw:shadow-sm tw:inset-shadow-2xs tw:inset-shadow-primary-foreground/30" />
+          className="tw:pointer-events-none tw:absolute tw:inset-y-0 tw:left-0 tw:w-1/3 tw:rounded-full tw:border tw:border-solid tw:border-primary-foreground/25 tw:bg-primary-foreground/25 tw:shadow-sm tw:inset-shadow-2xs tw:inset-shadow-primary-foreground/30" />
         {tabs.map(({ label, icon: Icon, href }, index) => (
           <Link key={href} href={href} aria-current={index === active ? 'page' : undefined}
             draggable={false} onPointerDown={event => begin(event, index)} onPointerMove={move}

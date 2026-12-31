@@ -1,7 +1,6 @@
 import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Clock, LocateFixed, MapPin, Navigation, Route, Wand2 } from 'lucide-react';
-import { DispatchCalendar } from './dispatch-calendar';
 import { type MapStop } from './planner-map';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -14,7 +13,7 @@ import { hkDate } from '@/lib/driver-flow';
 const PlannerMap = dynamic(() => import('./planner-map'), { ssr: false });
 type Point = [number, number];
 type Candidate = { label: string; point: Point; accuracy?: number };
-type Job = { id: string; driver: string; date: string; address: string; label: string; version: string; sequence?: number; locked: boolean; eta?: string; point?: Point };
+type Job = { id: string; driver: string; date: string; address: string; pickupAddress?: string; label: string; version: string; sequence?: number; locked: boolean; eta?: string; point?: Point };
 type Plan = { order: number[]; geometry: Point[]; seconds: number; meters: number; legs: number[] };
 type Props = { initialDate: string; onSaved: (day: string) => void; setSaving: (saving: boolean) => void };
 const fields = 'tw:grid tw:grid-cols-2 tw:gap-3';
@@ -30,10 +29,7 @@ async function request<T>(url: string, signal: AbortSignal, body?: unknown): Pro
   return data;
 }
 
-export default function Planner({ initialDate, portal, ...props }: Props & { portal: 'admin' | 'driver' }) {
-  const [month, setMonth] = useState('');
-  const [pendingDate, setPendingDate] = useState('');
-  const [chosen, choose] = useState('');
+export default function Planner({ initialDate, defaultDate, portal, ...props }: Props & { portal: 'admin' | 'driver'; defaultDate?: string }) {
   const [jobs, setJobs] = useState<Job[]>();
   const [error, setError] = useState('');
   const [date, setDate] = useState(initialDate);
@@ -48,7 +44,8 @@ export default function Planner({ initialDate, portal, ...props }: Props & { por
   if (error) return <div role="alert">{error}</div>;
   if (!jobs) return <div role="status">正在載入已指派配送單…</div>;
   const admin = portal === 'admin';
-  const daily = admin ? jobs.filter(j => j.date >= initialDate) : jobs.filter(j => j.date === date);
+  const targetDate = admin && defaultDate ? defaultDate : date;
+  const daily = admin ? jobs.filter(j => defaultDate ? j.date === defaultDate : j.date >= initialDate) : jobs.filter(j => j.date === date);
   const groups = new Map<string, Job[]>();
   for (const job of daily) {
     const key = JSON.stringify([job.driver, isLocalDispatch(job.id)]);
@@ -57,73 +54,45 @@ export default function Planner({ initialDate, portal, ...props }: Props & { por
     else groups.set(key, [job]);
   }
   if (admin) {
-    if (!groups.size) return <div role="status">今天及往後暫無已指派的配送單，請先指派司機。</div>;
-    const assigned = groups.get(selection) ?? [];
-    const dates = new Map<string, Job[]>();
-    for (const job of assigned) {
-      const day = dates.get(job.date);
-      if (day) day.push(job);
-      else dates.set(job.date, [job]);
+    if (!groups.size) {
+      return <div role="status">{targetDate} 暫無已指派的配送單，請先指派司機或於日曆選擇其他日期。</div>;
     }
-    const months = [...new Set(Array.from(dates.keys(), day => day.slice(0, 7)))].sort();
-    const index = Math.max(0, months.indexOf(month));
-    const active = dates.get(chosen);
+    const keys = [...groups.keys()];
+    const activeKey = selection && groups.has(selection) ? selection : (keys.length === 1 ? keys[0] : '');
+    const assigned = groups.get(activeKey) ?? [];
     const name = assigned.length ? assigned[0].driver + (isLocalDispatch(assigned[0].id) ? '（測試）' : '') : '';
-    if (active) return <>
+    const sorted = assigned.slice().sort((a, b) => (a.sequence ?? Infinity) - (b.sequence ?? Infinity));
+    return <>
       <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2 tw:rounded-xl tw:border tw:border-border tw:bg-muted/40 tw:px-3.5 tw:py-2.5">
         <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
-          <span className="tw:inline-flex tw:items-center tw:rounded-md tw:bg-primary/10 tw:px-2 tw:py-0.5 tw:text-xs tw:font-semibold tw:text-primary">{name}</span>
-          <span className="tw:text-xs tw:font-medium tw:text-muted-foreground">{chosen}</span>
-          <span className="tw:inline-flex tw:items-center tw:rounded-full tw:border tw:border-border tw:bg-background tw:px-2 tw:py-0.5 tw:text-xs tw:font-semibold">{active.length} 單</span>
+          <span className="tw:text-xs font-medium tw:text-muted-foreground">{targetDate}</span>
+          {keys.length > 1 ? (
+            <Select disabled={busy} value={activeKey} onValueChange={val => { if (typeof val === 'string') select(val); }}>
+              <SelectTrigger className="tw:h-8 tw:w-auto tw:min-w-44">
+                <SelectValue placeholder="請選擇當日司機">
+                  {activeKey ? `${name} · ${assigned.length} 單` : null}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {Array.from(groups, ([key, group]) => (
+                  <SelectItem key={key} value={key}>
+                    {group[0].driver}{isLocalDispatch(group[0].id) ? '（測試）' : ''} · {group.length} 單
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : (
+            <span className="tw:inline-flex tw:items-center tw:rounded-md tw:bg-primary/10 tw:px-2 tw:py-0.5 tw:text-xs tw:font-semibold tw:text-primary">{name}</span>
+          )}
+          {activeKey && <span className="tw:inline-flex tw:items-center tw:rounded-full tw:border tw:border-border tw:bg-background tw:px-2 tw:py-0.5 tw:text-xs tw:font-semibold">{assigned.length} 單</span>}
         </div>
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => choose('')}>重選司機或日期</Button>
       </div>
-      <Editor jobs={active.sort((a,b) => (a.sequence ?? Infinity) - (b.sequence ?? Infinity))} busy={busy} setBusy={setBusy} {...props} />
+      {activeKey ? (
+        <Editor key={JSON.stringify([targetDate, activeKey])} jobs={sorted} busy={busy} setBusy={setBusy} {...props} />
+      ) : (
+        <div role="status" className="tw:py-6 tw:text-center tw:text-sm tw:text-muted-foreground">請先選擇 {targetDate} 的司機以開始排單。</div>
+      )}
     </>;
-    return <div className="tw:grid tw:w-full tw:min-w-0 tw:gap-5">
-      <div className="tw:grid tw:gap-2">
-        <strong className="tw:text-sm tw:font-semibold">1. 選擇司機</strong>
-        <Select value={selection} onValueChange={val => { if (typeof val === 'string') { select(val); setMonth(''); setPendingDate(''); } }}>
-          <SelectTrigger className="tw:w-full">
-            <SelectValue placeholder="請選擇已獲指派的司機">
-              {selection ? `${name} · ${assigned.length} 單` : null}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            {Array.from(groups, ([key, group]) => (
-              <SelectItem key={key} value={key}>
-                {group[0].driver}{isLocalDispatch(group[0].id) ? '（測試）' : ''} · {group.length} 單
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      <div className={`tw:grid tw:gap-3 tw:border-t tw:border-border tw:pt-4 tw:transition-opacity ${assigned.length > 0 ? '' : 'tw:pointer-events-none tw:select-none tw:opacity-45 tw:grayscale'}`}>
-        <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2">
-          <strong className="tw:text-sm tw:font-semibold">2. 選擇配送日期</strong>
-          <div className="tw:flex tw:gap-2">
-            <Button size="sm" variant="outline" disabled={!assigned.length || !index} onClick={() => setMonth(months[index - 1])}>上一個派單月</Button>
-            <Button size="sm" variant="outline" disabled={!assigned.length || index >= months.length - 1} onClick={() => setMonth(months[index + 1])}>下一個派單月</Button>
-          </div>
-        </div>
-        <DispatchCalendar today={initialDate} displayMonth={months[index] || initialDate.slice(0, 7)} selectedDate={pendingDate} selectDate={day => { setMonth(day.slice(0, 7)); setPendingDate(day); }} getDay={day => {
-          const count = assigned.length ? (dates.get(day)?.length ?? 0) : 0;
-          return { count, disabled: !count, description: count ? `${count} 張配送單` : '沒有派單' };
-        }} />
-        <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-3 tw:border-t tw:border-border tw:pt-3">
-          <span className={hint}>
-            {!assigned.length
-              ? '請先選擇司機，以檢視該司機的配送日期。'
-              : pendingDate
-                ? `已選擇：${pendingDate}（${dates.get(pendingDate)?.length ?? 0} 張配送單）`
-                : '請先點選有單量的日期，再按「確定」進入排單。已開始配送的日期只供查閱。'}
-          </span>
-          <Button size="default" className="tw:min-w-28 tw:font-semibold" disabled={!assigned.length || !pendingDate || !dates.get(pendingDate)?.length} onClick={() => choose(pendingDate)}>
-            確定
-          </Button>
-        </div>
-      </div>
-    </div>;
   }
   const drivers = [...groups.keys()];
   const driver = groups.has(selection) ? selection : drivers[0];
@@ -158,8 +127,9 @@ type Locations = Record<string, { query: string; choices?: Candidate[]; index?: 
 function Editor({ jobs, busy, setBusy, setSaving, onSaved }: Omit<Props, 'initialDate'> & { jobs: Job[]; busy: boolean; setBusy: (value: boolean) => void }) {
   const { driver, date } = jobs[0];
   const [rows, setRows] = useState(jobs);
+  const defaultOrigin = jobs.find(j => j.pickupAddress?.trim())?.pickupAddress?.trim() ?? '';
   const [locations, setLocations] = useState<Locations>(() => Object.fromEntries([
-    ['', { query: '' }], ...jobs.map(j => [j.id, { query: j.address }]),
+    ['', { query: defaultOrigin }], ...jobs.map(j => [j.id, { query: j.address }]),
   ]));
   const [storageKey, setStorageKey] = useState('');
   const [origins, setOrigins] = useState<string[]>([]);
@@ -381,7 +351,7 @@ function Editor({ jobs, busy, setBusy, setSaving, onSaved }: Omit<Props, 'initia
           </strong>
           <span className="tw:inline-flex tw:items-center tw:rounded-full tw:bg-muted tw:px-2.5 tw:py-0.5 tw:text-xs tw:font-semibold tw:text-muted-foreground">{rows.length} 站</span>
         </div>
-        <div className="tw:grid tw:max-h-[240px] tw:grid-cols-1 tw:gap-2 tw:overflow-y-auto tw:pr-0.5">
+        <div className={`tw:grid tw:grid-cols-1 tw:gap-2 tw:overflow-y-auto tw:pr-0.5 ${plan ? 'tw:max-h-[240px]' : 'tw:max-h-[380px]'}`}>
           {rows.map((row, i) => {
             const isSelected = selectedStopId === row.id;
             return (

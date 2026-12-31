@@ -57,7 +57,17 @@ function countryOptions() {
   return [...countries].sort((a, b) => a.localeCompare(b, "zh-HK"));
 }
 
-export default function VehicleEditor({ id }: { id?: string }) {
+export default function VehicleEditor({
+  id,
+  embedded = false,
+  onClose,
+  onSaved,
+}: {
+  id?: string;
+  embedded?: boolean;
+  onClose?: () => void;
+  onSaved?: () => void;
+}) {
   const router = useRouter();
   const [version, reload] = useState(0);
   const [loadError, setLoadError] = useState("");
@@ -69,8 +79,6 @@ export default function VehicleEditor({ id }: { id?: string }) {
     insurers: Option[];
   }>({ tenants: [], insurers: [] });
   const [countries] = useState(countryOptions);
-  const [tenant, setTenant] = useState("");
-  const [adding, setAdding] = useState(false);
   const [tab, setTab] = useState(0);
   const [children, setChildren] = useState<Record<Kind, ChildRow[]>>({
     insurance: [],
@@ -112,7 +120,6 @@ export default function VehicleEditor({ id }: { id?: string }) {
       if (!active) return;
       setOptions(opts);
       if (vehicle) {
-        setTenant(String(vehicle.tenantName ?? ""));
         setRow(vehicle);
         original.current = vehicle;
         setPhotos(
@@ -144,6 +151,12 @@ export default function VehicleEditor({ id }: { id?: string }) {
     router.push(path);
   }
   function back() {
+    if (embedded && onClose) {
+      if (busy || (dirty && !confirm("放棄尚未儲存的變更並離開？"))) return;
+      bypass();
+      onClose();
+      return;
+    }
     go(fleetReturn(fleetBase));
   }
   function childPage(k: Kind, path: string) {
@@ -168,18 +181,6 @@ export default function VehicleEditor({ id }: { id?: string }) {
       [key]: [...prev[key].filter((o) => o.id !== option.id), option],
     }));
     return option;
-  }
-  async function addTenant() {
-    setAdding(true);
-    try {
-      const option = await addOption("tenant", tenant);
-      setTenant(option.name);
-      update("tenantId", option.id);
-    } catch (e) {
-      setErrors({ ...errors, tenantId: message(e) });
-    } finally {
-      setAdding(false);
-    }
   }
   function changeChildren(k: Kind, items: ChildRow[]) {
     setDirty(true);
@@ -243,7 +244,7 @@ export default function VehicleEditor({ id }: { id?: string }) {
     });
   }
   async function save() {
-    if (lock.current || adding) return;
+    if (lock.current) return;
     const { body, errors: problems } = vehiclePayload(row as Record<string, string>, original.current as Record<string, string>);
     if (!id)
       for (const k of kinds)
@@ -269,7 +270,7 @@ export default function VehicleEditor({ id }: { id?: string }) {
           method: "POST",
           body: JSON.stringify({
             ...body,
-            tenantId: row.tenantId,
+            ...(row.tenantId ? { tenantId: row.tenantId } : {}),
             requestId: requestId.current,
           }),
         });
@@ -325,7 +326,7 @@ export default function VehicleEditor({ id }: { id?: string }) {
             try {
               next[k][i] = await saveRecord(k, {
                 ...item,
-                tenantId: row.tenantId,
+                tenantId: saved.tenantId,
                 vehicleId,
               });
             } catch (e) {
@@ -341,6 +342,10 @@ export default function VehicleEditor({ id }: { id?: string }) {
         }
       }
       bypass();
+      if (embedded && onSaved) {
+        onSaved();
+        return;
+      }
       router.replace(fleetReturn(fleetBase));
     } catch (e) {
       const key = fieldOf(e);
@@ -363,7 +368,7 @@ export default function VehicleEditor({ id }: { id?: string }) {
       <button
         type="button"
         className="console-button console-button-primary"
-        disabled={busy || adding}
+        disabled={busy}
         onClick={save}
       >
         {busy ? "儲存中…" : created ? "儲存並重試" : "儲存"}
@@ -383,9 +388,8 @@ export default function VehicleEditor({ id }: { id?: string }) {
       )}
     </span>
   );
-  return (
-    <AdminConsoleShell title={title}>
-      <section className={css.editor}>
+  const content = (
+    <section className={css.editor}>
         {!ready ? (
           <div className={css.panel}>
             {loadError ? (
@@ -398,7 +402,7 @@ export default function VehicleEditor({ id }: { id?: string }) {
                   重試
                 </button>{" "}
                 <button className="console-button" onClick={back}>
-                  返回列表
+                  {embedded ? "關閉" : "返回列表"}
                 </button>
               </>
             ) : (
@@ -409,55 +413,24 @@ export default function VehicleEditor({ id }: { id?: string }) {
           <>
             <header className={css.bar}>
               <div>
-                <button className={css.link} disabled={busy} onClick={back}>
-                  返回來源頁
-                </button>{" "}
-                / 車輛管理
+                {!embedded && (
+                  <>
+                    <button className={css.link} disabled={busy} onClick={back}>
+                      返回來源頁
+                    </button>{" "}
+                    / 車輛管理
+                  </>
+                )}
                 <h2>
                   {title} {String(row.licensePlate ?? "")}
                 </h2>
                 <span>
-                  {[tenant, row.make, row.model].filter(Boolean).join(" · ")}
+                  {[row.make, row.model].filter(Boolean).join(" · ")}
                 </span>
               </div>
               {actions}
             </header>
             <fieldset disabled={busy} className={css.body}>
-              <div className={css.panel}>
-                <label htmlFor="v-tenantId">所屬機構 *</label>
-                <div className={css.actions}>
-                  <input
-                    id="v-tenantId"
-                    list="fleet-tenants"
-                    placeholder="搜尋或輸入新機構名稱"
-                    value={tenant}
-                    disabled={!!id || !!created || adding}
-                    onChange={(e) => {
-                      setTenant(e.target.value);
-                      update(
-                        "tenantId",
-                        options.tenants.find((t) => t.name === e.target.value)
-                          ?.id ?? "",
-                      );
-                    }}
-                  />
-                  <datalist id="fleet-tenants">
-                    {options.tenants.map((t) => (
-                      <option key={t.id} value={t.name} />
-                    ))}
-                  </datalist>
-                  {!id && !created && !row.tenantId && (
-                    <button
-                      className="console-button"
-                      disabled={!tenant.trim() || adding}
-                      onClick={addTenant}
-                    >
-                      {adding ? "新增中…" : "新增機構"}
-                    </button>
-                  )}
-                </div>
-                <span className={css.error}>{errors.tenantId}</span>
-              </div>
               <nav className={css.tabs}>
                 {tabs.map((name, i) => (
                   <button
@@ -745,6 +718,7 @@ export default function VehicleEditor({ id }: { id?: string }) {
           </>
         )}
       </section>
-    </AdminConsoleShell>
   );
+  if (embedded) return content;
+  return <AdminConsoleShell title={title}>{content}</AdminConsoleShell>;
 }

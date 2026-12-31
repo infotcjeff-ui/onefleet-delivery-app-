@@ -94,7 +94,6 @@ export function vehiclePayload(
 ) {
   const errors: Record<string, string> = {};
   const body: Record<string, unknown> = {};
-  if (!row.tenantId) errors.tenantId = "請先選擇所屬機構";
   for (const [key, , type] of fields.flat()) {
     const text = String(row[key] ?? "").trim();
     if (!text && required.includes(key)) errors[key] = "這是必填欄位";

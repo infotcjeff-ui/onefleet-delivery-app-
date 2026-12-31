@@ -7,7 +7,8 @@ import { useRouter } from "next/navigation";
 import { AdminConsoleShell } from "@/components/layout/admin-console-shell";
 import { fleetApi, fleetBase, fleetLink, fleetReturn, restoreFleetScroll } from "@/lib/fleet-client";
 import { cachedJson, peekCached } from "@/lib/console/client-cache";
-import { AlertTriangle, ArrowLeft, CheckCircle2, FileText, Loader2, Pencil, Plus, RefreshCw, RotateCcw, Search, Trash2, Truck, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CheckCircle2, Eye, FileText, Loader2, MoreVertical, Pencil, Plus, RefreshCw, RotateCcw, Search, Trash2, Truck, X } from "lucide-react";
+import VehicleEditor from "./VehicleEditor";
 import styles from "./list.module.css";
 
 export type FleetKind = "vehicles" | "insurance" | "licence";
@@ -393,6 +394,7 @@ export function FleetList({ kind }: { kind: FleetKind }) {
   const [detailId, setDetailId] = useState<string | null>(null);
   const [detailRow, setDetailRow] = useState<FleetRow | null>(null);
   const [detailError, setDetailError] = useState("");
+  const [editingVehicleId, setEditingVehicleId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<FleetRow | null>(null);
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -550,7 +552,11 @@ export function FleetList({ kind }: { kind: FleetKind }) {
 
   const goEdit = useCallback(
     (row: FleetRow) => {
-      router.push(fleetLink(`${fleetBase}/${kind === "vehicles" ? "" : `${kind}/`}${encodeURIComponent(row.id)}/edit`));
+      if (kind === "vehicles") {
+        setEditingVehicleId(row.id);
+        return;
+      }
+      router.push(fleetLink(`${fleetBase}/${kind}/${encodeURIComponent(row.id)}/edit`));
     },
     [kind, router],
   );
@@ -908,6 +914,31 @@ export function FleetList({ kind }: { kind: FleetKind }) {
         </div>
       ) : null}
 
+      {editingVehicleId ? (
+        <div
+          className={styles.editModalBackdrop}
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setEditingVehicleId(null);
+          }}
+        >
+          <div className={styles.editModal} role="dialog" aria-modal="true" aria-label="編輯車輛">
+            <div className={styles.editModalBody}>
+              <VehicleEditor
+                id={editingVehicleId}
+                embedded
+                onClose={() => setEditingVehicleId(null)}
+                onSaved={() => {
+                  setEditingVehicleId(null);
+                  setNotice({ tone: "success", text: "車輛資料已更新。" });
+                  setRefresh((value) => value + 1);
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       {deleting ? (
         <div className="console-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setDeleting(null); }}>
           <section className="console-modal delete-modal" role="alertdialog" aria-modal="true" aria-labelledby="fleet-delete-title" style={{ maxWidth: 460 }}>
@@ -939,11 +970,14 @@ function VehicleHead() {
     <tr>
       <th>車牌／車輛</th>
       <th>所屬機構</th>
+      <th>類別／車身</th>
+      <th>年份／顏色</th>
+      <th>載重</th>
       <th>狀態</th>
       <th>司機</th>
       <th>保險／牌簿到期</th>
       <th>GPS</th>
-      <th>操作</th>
+      <th style={{ textAlign: "center", width: 56 }}>操作</th>
     </tr>
   );
 }
@@ -959,7 +993,7 @@ function InsuranceHead() {
       <th>到期日</th>
       <th style={{ textAlign: "right" }}>保費（HKD）</th>
       <th>文件</th>
-      <th>操作</th>
+      <th style={{ textAlign: "center", width: 56 }}>操作</th>
     </tr>
   );
 }
@@ -975,7 +1009,7 @@ function LicenceHead() {
       <th>到期日</th>
       <th style={{ textAlign: "right" }}>費用（HKD）</th>
       <th>文件</th>
-      <th>操作</th>
+      <th style={{ textAlign: "center", width: 56 }}>操作</th>
     </tr>
   );
 }
@@ -1022,23 +1056,94 @@ function DocCell({ documentId, mimeType, documentPath }: { documentId?: string |
 }
 
 function RowActions({ trash, onOpen, onEdit, onDelete, onRestore, busy }: { trash: boolean; onOpen: () => void; onEdit: () => void; onDelete: () => void; onRestore: () => void; busy: boolean }) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
   return (
-    <div className="row-actions">
-      <button type="button" onClick={onOpen} title="查看詳情" aria-label="查看詳情">查看</button>
-      {trash ? (
-        <button type="button" className={styles.restoreAction} onClick={onRestore} disabled={busy} title="還原" aria-label="還原">
-          <RotateCcw size={13} />
-        </button>
-      ) : (
-        <>
-          <button type="button" onClick={onEdit} title="編輯" aria-label="編輯">
-            <Pencil size={13} />
+    <div className={styles.actionMenuWrap} ref={wrapRef}>
+      <button
+        type="button"
+        className={styles.actionMenuBtn}
+        onClick={() => setOpen((prev) => !prev)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label="操作選單"
+        title="操作"
+      >
+        <MoreVertical size={15} />
+      </button>
+      {open ? (
+        <div className={styles.actionMenu} role="menu">
+          <button
+            type="button"
+            role="menuitem"
+            className={styles.actionMenuItem}
+            onClick={() => {
+              setOpen(false);
+              onOpen();
+            }}
+          >
+            <Eye size={13} /> 查看詳情
           </button>
-          <button type="button" className={styles.dangerAction} onClick={onDelete} title="移至垃圾桶" aria-label="移至垃圾桶">
-            <Trash2 size={13} />
-          </button>
-        </>
-      )}
+          {trash ? (
+            <button
+              type="button"
+              role="menuitem"
+              className={`${styles.actionMenuItem} ${styles.actionMenuRestore}`}
+              disabled={busy}
+              onClick={() => {
+                setOpen(false);
+                onRestore();
+              }}
+            >
+              <RotateCcw size={13} /> 還原
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                role="menuitem"
+                className={styles.actionMenuItem}
+                onClick={() => {
+                  setOpen(false);
+                  onEdit();
+                }}
+              >
+                <Pencil size={13} /> 編輯
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className={`${styles.actionMenuItem} ${styles.actionMenuDanger}`}
+                onClick={() => {
+                  setOpen(false);
+                  onDelete();
+                }}
+              >
+                <Trash2 size={13} /> 移至垃圾桶
+              </button>
+            </>
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -1078,6 +1183,36 @@ function Row({
         </td>
         <td className={styles.wrap}>{rowTenant(row)}</td>
         <td>
+          {vehicle.vehicleClass || vehicle.bodyType ? (
+            <>
+              <span>{vehicle.vehicleClass || "—"}</span>
+              {vehicle.bodyType ? <small className={styles.sub}>{vehicle.bodyType}</small> : null}
+            </>
+          ) : (
+            "—"
+          )}
+        </td>
+        <td>
+          {vehicle.year || vehicle.colour ? (
+            <>
+              <span>{vehicle.year || "—"}</span>
+              {vehicle.colour ? <small className={styles.sub}>{vehicle.colour}</small> : null}
+            </>
+          ) : (
+            "—"
+          )}
+        </td>
+        <td>
+          {vehicle.capacityKg != null || vehicle.grossWeight != null ? (
+            <>
+              <span>{numberOrDash(vehicle.capacityKg, " kg")}</span>
+              {vehicle.grossWeight != null ? <small className={styles.sub}>總重 {numberOrDash(vehicle.grossWeight, " kg")}</small> : null}
+            </>
+          ) : (
+            "—"
+          )}
+        </td>
+        <td>
           <span className={`console-pill tone-${STATUS_TONES[vehicle.status || ""] || "neutral"}`}>{STATUS_LABELS[vehicle.status || ""] || vehicle.status || "—"}</span>
         </td>
         <td>{vehicle.driver || <span className="unassigned-text">未指派</span>}</td>
@@ -1094,7 +1229,7 @@ function Row({
         <td>
           <GpsCell online={vehicle.gpsOnline} bound={Boolean(vehicle.gpsDeviceId || vehicle.gpsPlateNumber)} />
         </td>
-        <td>{actions}</td>
+        <td style={{ textAlign: "center" }}>{actions}</td>
       </tr>
     );
   }

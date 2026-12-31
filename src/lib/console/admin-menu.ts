@@ -16,6 +16,7 @@ export const ADMIN_MENU: AdminMenuItem[] = [
     { label: "保險", href: `${base}/vehicle/insurance`, icon: "ShieldCheck" },
     { label: "牌簿", href: `${base}/vehicle/licence`, icon: "FileText" },
   ] },
+  { kind: "link", label: "申報", href: `${base}/declarations`, icon: "Receipt" },
   { kind: "link", label: "報表", href: `${base}/reports`, icon: "ChartNoAxesCombined" },
   { kind: "link", label: "使用者管理", href: `${base}/users`, icon: "Users" },
   { kind: "link", label: "系統設定", href: `${base}/system-settings`, icon: "Settings" },
