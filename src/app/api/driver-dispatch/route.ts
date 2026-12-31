@@ -258,8 +258,9 @@ async function handle(req: NextRequest) {
     const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0,1000) : '';
     const receipt = action === 'signature' ? body.receipt : undefined;
     if (receipt && (!['refused','unattended','agent'].includes(receipt) || !reason)) return fail('請填寫簽收原因');
-    const needsImage = !heartbeat && action !== 'awaiting_transit' && !receipt;
+    const needsImage = !heartbeat && action !== 'awaiting_transit' && action !== 'pickup' && !receipt;
     if (needsImage && !validImage(image)) return fail('請提供有效照片或簽名');
+    const hasValidImage = validImage(image);
     const submittedAt = typeof body.submittedAt === 'string' && Number.isFinite(Date.parse(body.submittedAt)) ? new Date(body.submittedAt).toISOString() : now;
     if (heartbeat ? !point || job.stage !== 'in_transit' : !advance(job, action as Action, submittedAt)) return fail('階段已變更，請重新整理', 409);
     if (action === 'pickup' && body.actualQuantities) {
@@ -268,7 +269,7 @@ async function handle(req: NextRequest) {
       job.items.forEach((item,i)=>{ item.actualQuantity=counts[i]; });
     }
     const proof: Proof = { at: submittedAt, submittedAt, receivedAt: now, point, eventId, receipt, reason: reason || undefined };
-    if (needsImage) {
+    if (needsImage || hasValidImage) {
       proof.image = sandbox ? image : saveMedia(id,eventId,action,image);
       if (action !== 'signature') {
         if (validImage(body.original)) proof.original = sandbox ? body.original : saveMedia(id,eventId,'original',body.original);

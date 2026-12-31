@@ -219,8 +219,9 @@ export async function sbHandleWriteAndDetail(params: {
   const reason = typeof body?.reason === 'string' ? body.reason.trim().slice(0, 1000) : '';
   const receipt = action === 'signature' && typeof body?.receipt === 'string' ? body.receipt : undefined;
   if (receipt && (!['refused', 'unattended', 'agent'].includes(receipt) || !reason)) return fail('請填寫簽收原因');
-  const needsImage = !heartbeat && action !== 'awaiting_transit' && !receipt;
+  const needsImage = !heartbeat && action !== 'awaiting_transit' && action !== 'pickup' && !receipt;
   if (needsImage && !validImage(image)) return fail('請提供有效照片或簽名');
+  const hasValidImage = validImage(image);
   const submittedAt =
     typeof body?.submittedAt === 'string' && Number.isFinite(Date.parse(body.submittedAt))
       ? new Date(body.submittedAt).toISOString()
@@ -238,7 +239,7 @@ export async function sbHandleWriteAndDetail(params: {
     });
   }
   const proof: Proof = { at: submittedAt, submittedAt, receivedAt: now, point, eventId, receipt, reason: reason || undefined };
-  if (needsImage && typeof image === 'string') {
+  if ((needsImage || hasValidImage) && typeof image === 'string') {
     proof.image = image;
     if (action !== 'signature') {
       if (validImage(body?.original)) proof.original = body?.original as string;

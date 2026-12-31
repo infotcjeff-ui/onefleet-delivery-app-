@@ -7,7 +7,19 @@ import type { Job } from '@/lib/driver-flow';
 export function DeliveryRow({ job, preview = false }: { job: Job; preview?: boolean }) {
   const cancelled = job.status === '已取消';
   const tone = cancelled ? 'neutral' : job.stage === 'completed' ? 'success' : job.stage === 'signature' ? 'warning' : 'info';
-  const label = cancelled ? job.status : job.stage === 'signature' ? '待簽收' : job.stage === 'pickup' && job.driver ? '待取貨' : job.status;
+  const label = cancelled
+    ? job.status
+    : job.stage === 'completed'
+      ? '已完成'
+      : job.stage === 'signature'
+        ? '待簽收'
+        : job.stage === 'in_transit'
+          ? '配送中'
+          : job.stage === 'awaiting_transit'
+            ? '待配送'
+            : job.stage === 'pickup' && job.driver
+              ? '待取貨'
+              : job.status;
   const accentBorder = cancelled
     ? 'tw:border-l-border tw:opacity-75'
     : job.stage === 'completed'

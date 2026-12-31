@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { stages, type Detail, type Stage } from '@/lib/driver-flow';
 import type { DeliveryItem } from '@/lib/console/deliveries';
-import { formatTime } from '../flow';
+import { formatTime, hkStamp } from '../flow';
 import RecommendedRoute from './recommended-route';
 
 const steps = [
@@ -92,6 +92,7 @@ export function Items({
                 {check.image && <img src={check.image} alt="貨品照片" className="tw:size-7 tw:rounded tw:object-cover" />}
                 <span className={cn(typography.label, 'tw:font-medium tw:text-success')}>
                   {check.method === 'scan' ? `已掃碼${check.code ? ` · ${check.code}` : ''}` : '已拍照確認'}
+                  {check.at ? ` · ${hkStamp(check.at)} HKT` : ''}
                 </span>
               </>
             ) : (

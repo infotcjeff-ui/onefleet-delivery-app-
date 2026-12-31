@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { ConsoleToast, ConsoleToastProvider } from '@/components/layout/console-toast';
 import { dispatchRequest, isPastDelivery, stages, type Detail, type Point, type Proof, type Stage } from '@/lib/driver-flow';
-import { getPoint, locationReason, formatTime, rememberPoint, recentPoint } from '../flow';
+import { getPoint, locationReason, formatTime, preparePhoto, watermarkPhoto, rememberPoint, recentPoint } from '../flow';
 import { isLocalDispatch } from '@/lib/local-dispatch';
 import { attachPoint, discard, drain, enqueue, entries, eventId, type ProofPayload, type QueuedProof } from '../queue';
 import { useAccount, useLogoutGuard, useQueue } from '../use-proof-queue';
@@ -148,19 +148,31 @@ function Delivery({ id }: { id: string }) {
     });
   }
 
-  function handleItemPhotoFile(files: FileList | null) {
+  async function handleItemPhotoFile(files: FileList | null) {
     const file = files?.[0];
     const index = photoIndexRef.current;
     photoIndexRef.current = null;
     if (itemPhotoRef.current) itemPhotoRef.current.value = '';
     if (!file || index === null || !file.type.startsWith('image/')) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        markItemChecked(index, { method: 'photo', at: new Date().toISOString(), image: reader.result });
-      }
-    };
-    reader.readAsDataURL(file);
+    const at = new Date().toISOString();
+    try {
+      const prepared = await preparePhoto(file);
+      const image = await watermarkPhoto(prepared.data, {
+        id: jobRef.current?.trackingNumber || jobRef.current?.id || id,
+        stage: '取貨',
+        source: 'camera',
+        time: at,
+      });
+      markItemChecked(index, { method: 'photo', at, image });
+    } catch {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          markItemChecked(index, { method: 'photo', at, image: reader.result });
+        }
+      };
+      reader.readAsDataURL(file);
+    }
   }
 
   const allItemsChecked = !job || job.items.length === 0 || job.items.every((_, idx) => Boolean(checkedItems[idx]));
