@@ -1,7 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Copy, Route } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -10,7 +10,27 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 const MODAL_ID = 'MODAL-SMART-ROUTE';
 const Planner = dynamic(() => import('./route-planner'), { loading: () => <div role="status" className="tw:py-8 tw:text-center tw:text-muted-foreground">載入中…</div> });
 
-export function PlannerButton({ date, defaultDate, onSaved, disabled, portal }: { portal: 'admin' | 'driver'; date: string; defaultDate?: string; onSaved: (date: string) => void; disabled?: boolean }) {
+export function PlannerButton({
+  date,
+  defaultDate,
+  defaultDriver,
+  onSaved,
+  disabled,
+  portal,
+  triggerLabel = '智慧排單',
+  triggerClassName,
+  triggerIcon,
+}: {
+  portal: 'admin' | 'driver';
+  date: string;
+  defaultDate?: string;
+  defaultDriver?: string;
+  onSaved: (date: string) => void;
+  disabled?: boolean;
+  triggerLabel?: string;
+  triggerClassName?: string;
+  triggerIcon?: ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState('');
@@ -28,7 +48,7 @@ export function PlannerButton({ date, defaultDate, onSaved, disabled, portal }: 
     setOpen(next);
     if (next) setSaved('');
   }}>
-    <DialogTrigger asChild><Button disabled={disabled} variant="outline" size={portal === 'driver' ? 'default' : 'sm'} className="tw:shrink-0 tw:whitespace-nowrap"><Route size={18} aria-hidden />智慧排單</Button></DialogTrigger>
+    <DialogTrigger asChild><Button disabled={disabled} variant="outline" size={portal === 'driver' ? 'default' : 'sm'} className={triggerClassName ?? "tw:shrink-0 tw:whitespace-nowrap"}>{triggerIcon ?? <Route size={18} aria-hidden />}{triggerLabel}</Button></DialogTrigger>
     {saved && <small role="status" className={portal === 'admin' ? 'tw:sr-only' : 'tw:text-sm tw:col-span-full'}>{saved} 配送順序已儲存</small>}
     {open && portal === 'admin' && typeof document !== 'undefined' && createPortal(
       <button
@@ -67,7 +87,7 @@ export function PlannerButton({ date, defaultDate, onSaved, disabled, portal }: 
           <DialogDescription>按司機排列當日送貨順序。確認後，司機及管理員會看到相同站序。</DialogDescription>
         </div>
       </DialogHeader>
-      {open && <Planner portal={portal} initialDate={date} defaultDate={defaultDate} setSaving={setSaving} onSaved={day => {
+      {open && <Planner portal={portal} initialDate={date} defaultDate={defaultDate} defaultDriver={defaultDriver} setSaving={setSaving} onSaved={day => {
         setOpen(false);
         setSaved(day);
         onSaved(day);

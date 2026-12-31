@@ -8,19 +8,23 @@ type CalendarProps = {
   displayMonth?: string;
   getDay: (date: string) => { description: string; disabled?: boolean } & ({ count: number } | { dots: { id: string; color: string }[] });
   dotsClassName?: string;
+  weekStartsOnMonday?: boolean;
+  hideMonthLabel?: boolean;
 };
 
-export function DispatchCalendar({ today, selectedDate, minDate, selectDate, getDay, dotsClassName, displayMonth = selectedDate }: CalendarProps) {
+export function DispatchCalendar({ today, selectedDate, minDate, selectDate, getDay, dotsClassName, displayMonth = selectedDate, weekStartsOnMonday = false, hideMonthLabel = false }: CalendarProps) {
   const [year, monthNumber] = displayMonth.split('-').map(Number);
   const month = new Date(year, monthNumber - 1, 1);
   const daysInMonth = new Date(year, monthNumber, 0).getDate();
   const monthLabel = new Intl.DateTimeFormat('zh-HK', { year: 'numeric', month: 'long' }).format(month);
+  const weekdays = weekStartsOnMonday ? ['一','二','三','四','五','六','日'] : ['日','一','二','三','四','五','六'];
+  const leadingBlanks = weekStartsOnMonday ? (month.getDay() + 6) % 7 : month.getDay();
   return <div>
-    <div className="calendar-month-label">{monthLabel}</div>
+    {!hideMonthLabel && <div className="calendar-month-label">{monthLabel}</div>}
     <div className="calendar-grid" role="group" aria-label={monthLabel}>
-      <div className="calendar-weekdays">{['日','一','二','三','四','五','六'].map(day => <span key={day}>{day}</span>)}</div>
+      <div className="calendar-weekdays">{weekdays.map(day => <span key={day}>{day}</span>)}</div>
       <div className="calendar-days">
-        {Array.from({ length: month.getDay() }, (_, index) => <span className="calendar-blank" key={`blank-${index}`} />)}
+        {Array.from({ length: leadingBlanks }, (_, index) => <span className="calendar-blank" key={`blank-${index}`} />)}
         {Array.from({ length: daysInMonth }, (_, index) => {
           const day = index + 1;
           const date = `${displayMonth.slice(0, 7)}-${String(day).padStart(2, '0')}`;

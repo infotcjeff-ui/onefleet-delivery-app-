@@ -29,7 +29,7 @@ async function request<T>(url: string, signal: AbortSignal, body?: unknown): Pro
   return data;
 }
 
-export default function Planner({ initialDate, defaultDate, portal, ...props }: Props & { portal: 'admin' | 'driver'; defaultDate?: string }) {
+export default function Planner({ initialDate, defaultDate, defaultDriver, portal, ...props }: Props & { portal: 'admin' | 'driver'; defaultDate?: string; defaultDriver?: string }) {
   const [jobs, setJobs] = useState<Job[]>();
   const [error, setError] = useState('');
   const [date, setDate] = useState(initialDate);
@@ -58,7 +58,8 @@ export default function Planner({ initialDate, defaultDate, portal, ...props }: 
       return <div role="status">{targetDate} 暫無已指派的配送單，請先指派司機或於日曆選擇其他日期。</div>;
     }
     const keys = [...groups.keys()];
-    const activeKey = selection && groups.has(selection) ? selection : (keys.length === 1 ? keys[0] : '');
+    const matchedDriverKey = defaultDriver ? keys.find((key) => groups.get(key)?.[0]?.driver === defaultDriver) : undefined;
+    const activeKey = selection && groups.has(selection) ? selection : (matchedDriverKey ?? (keys.length === 1 ? keys[0] : ''));
     const assigned = groups.get(activeKey) ?? [];
     const name = assigned.length ? assigned[0].driver + (isLocalDispatch(assigned[0].id) ? '（測試）' : '') : '';
     const sorted = assigned.slice().sort((a, b) => (a.sequence ?? Infinity) - (b.sequence ?? Infinity));
