@@ -1,9 +1,52 @@
+import { createHash } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { verifySession } from '@/lib/session';
 import { openDispatchStore } from '@/lib/dispatch-store';
-import { CatalogError, readCatalog, validCatalogKey, writeCatalog } from '@/lib/catalog-store';
+import { CatalogError, readCatalog, validCatalogKey, writeCatalog, type CatalogRow } from '@/lib/catalog-store';
+import { createAdminClient } from '@/lib/supabase/server';
 
 export const runtime = 'nodejs';
+
+function hasSupabaseAdmin() {
+  return Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL &&
+      (process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY),
+  );
+}
+
+const versionOf = (data: string) => createHash('sha256').update(data).digest('base64url');
+
+async function readSupabaseCatalog(key: string) {
+  const { data, error } = await createAdminClient()
+    .from('oda_catalog')
+    .select('data')
+    .eq('key', key)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) return { key, rows: [] as CatalogRow[], version: null as string | null, exists: false };
+  const serialized = JSON.stringify(data.data);
+  return {
+    key,
+    rows: Array.isArray(data.data) ? (data.data as CatalogRow[]) : [],
+    version: versionOf(serialized),
+    exists: true,
+  };
+}
+
+async function writeSupabaseCatalog(key: string, rows: unknown, version?: string | null) {
+  if (!Array.isArray(rows)) throw new CatalogError('資料格式不正確。');
+  const validKey = validCatalogKey(key);
+  const current = await readSupabaseCatalog(validKey);
+  if (version !== undefined && version !== current.version) {
+    throw new CatalogError('資料已被其他管理員更新，請重新載入。', 409);
+  }
+  const { error } = await createAdminClient()
+    .from('oda_catalog')
+    .upsert({ key: validKey, data: rows, updated_at: new Date().toISOString() }, { onConflict: 'key' });
+  if (error) throw error;
+  const serialized = JSON.stringify(rows);
+  return { key: validKey, rows: rows as CatalogRow[], version: versionOf(serialized), exists: true };
+}
 
 /**
  * Admin catalog API, backed by the dispatch SQLite database.
@@ -56,6 +99,24 @@ async function handle(request: NextRequest, migrate: boolean) {
   const key = request.nextUrl.searchParams.get('key');
 
   if (request.method === 'GET') {
+    if (hasSupabaseAdmin()) {
+      if (!key) {
+        const { data, error } = await createAdminClient().from('oda_catalog').select('key, data').order('key');
+        if (error) throw error;
+        return json({
+          catalogs: Object.fromEntries(
+            (data ?? []).map((row) => {
+              const serialized = JSON.stringify(row.data);
+              return [
+                String(row.key),
+                { rows: Array.isArray(row.data) ? row.data : [], version: versionOf(serialized), exists: true },
+              ];
+            }),
+          ),
+        });
+      }
+      return json(await readSupabaseCatalog(validCatalogKey(key)));
+    }
     if (!key) {
       const db = openDispatchStore();
       try {
@@ -73,6 +134,25 @@ async function handle(request: NextRequest, migrate: boolean) {
 
   if (request.method !== 'PUT' && request.method !== 'POST') return json({ error: '方法不支援。' }, 405);
   const body = await readBody(request);
+  if (hasSupabaseAdmin()) {
+    if (migrate) {
+      const rows = body.rows;
+      if (!rows || typeof rows !== 'object' || Array.isArray(rows)) throw new CatalogError('匯入資料格式不正確。');
+      const migrated: string[] = [];
+      for (const [entryKey, entryRows] of Object.entries(rows as Record<string, unknown>)) {
+        const before = await readSupabaseCatalog(validCatalogKey(entryKey));
+        if (!before.exists) {
+          await writeSupabaseCatalog(entryKey, entryRows);
+          migrated.push(entryKey);
+        }
+      }
+      return json({ ok: true, migrated });
+    }
+    if (!key) throw new CatalogError('缺少目錄鍵值。');
+    const version = body.version;
+    if (version !== undefined && version !== null && typeof version !== 'string') throw new CatalogError('版本格式不正確。');
+    return json(await writeSupabaseCatalog(key, body.rows, version as string | null | undefined));
+  }
   const db = openDispatchStore();
   try {
     db.exec('BEGIN IMMEDIATE');

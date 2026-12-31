@@ -272,8 +272,8 @@ export function DeclarationDialog({
                     transition={{ duration: reduced ? 0 : 0.28, ease: SHEET_EASE }}
                     className={cn(
                       'tw:pointer-events-auto tw:flex tw:w-full tw:flex-col tw:overflow-hidden tw:bg-card tw:text-card-foreground tw:shadow-lg tw:outline-none',
-                      'tw:max-h-[90dvh] tw:rounded-t-2xl tw:border-0 tw:border-t tw:border-solid tw:border-border',
-                      'tw:sm:max-w-lg tw:sm:max-h-[85dvh] tw:sm:rounded-2xl tw:sm:border',
+                      'tw:h-[88dvh] tw:max-h-[90dvh] tw:rounded-t-2xl tw:border-0 tw:border-t tw:border-solid tw:border-border',
+                      'tw:sm:max-w-lg tw:sm:h-[80dvh] tw:sm:max-h-[85dvh] tw:sm:rounded-2xl tw:sm:border',
                     )}
                   >
             {/* Mobile grab bar */}
@@ -321,12 +321,6 @@ export function DeclarationDialog({
                   )}
                 >
                   我的申報紀錄
-                  <span className={cn(
-                    'tw:inline-flex tw:min-w-5 tw:items-center tw:justify-center tw:rounded-full tw:px-1.5 tw:py-0.5 tw:text-[11px] tw:font-semibold tw:tabular-nums',
-                    tab === 'history' ? 'tw:bg-muted tw:text-foreground' : 'tw:bg-card/80 tw:text-muted-foreground',
-                  )}>
-                    {items.length}
-                  </span>
                 </button>
               </div>
             </div>

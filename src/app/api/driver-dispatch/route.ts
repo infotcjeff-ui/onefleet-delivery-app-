@@ -11,9 +11,17 @@ import { saveMedia } from '@/lib/proof-media';
 import { randomUUID } from 'node:crypto';
 import { readCatalog, CATALOG_KEYS, addReservationDeltas, adjustReservations, CatalogError, consumeReservations, type ReservationItem } from '@/lib/catalog-store';
 import { clearPlannerFields, confirmRoute, isSandboxRows, readPlannerJobs } from '@/lib/route-planner-store';
+import { createAdminClient } from '@/lib/supabase/server';
+import { sbHandleWriteAndDetail } from '@/lib/supabase/dispatch-ops';
 
 export const runtime = 'nodejs';
 const fail = (error: string, status = 400) => NextResponse.json({ error }, { status });
+function hasSupabaseAdmin() {
+  return Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL &&
+      (process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY),
+  );
+}
 const legacyStage: Record<Job['status'], Stage> = {
   '待處理': 'pickup', '已分配': 'pickup', '已取貨': 'awaiting_transit', '運送中': 'in_transit',
   '已送達': 'signature', '已完成': 'completed', '已取消': 'pickup',
@@ -45,6 +53,41 @@ async function handle(req: NextRequest) {
   if (Array.isArray(body?.rows) && !confirm &&
       body.rows.some((row: Job) => isLocalDispatch(row?.id) || isLocalDispatch(row?.templateId))) return fail('測試單不可同步至正式派單');
   const sandboxStore = sandbox || sandboxConfirm;
+  if (hasSupabaseAdmin() && !sandboxStore && !write && !id) {
+    const visible = (job: Job) => admin || (user.role === 'Driver' && job.driver === account && job.status !== '已取消');
+    const supabase = createAdminClient();
+    const { data: jobRows, error: jobError } = await supabase
+      .from('oda_jobs')
+      .select('data')
+      .order('created_at', { ascending: false });
+    if (jobError) throw jobError;
+    const jobs = (jobRows ?? []).map((row) => parseJob({ data: JSON.stringify(row.data) })).filter(visible);
+    if (req.nextUrl.searchParams.get('planner') === '1') {
+      return NextResponse.json({ jobs: readPlannerJobs(jobs) });
+    }
+    const { data: proofRows, error: proofError } = await supabase
+      .from('oda_events')
+      .select('id')
+      .in('action', ['delivery', 'signature']);
+    if (proofError) throw proofError;
+    const proofIds = new Set((proofRows ?? []).map((row) => String(row.id)));
+    for (const job of jobs) {
+      job.hasEvidence = Boolean(job.completionPhoto || job.signature || proofIds.has(job.id));
+      delete job.pickupPhoto; delete job.completionPhoto; delete job.signature;
+    }
+    return NextResponse.json({ jobs, driverName: admin ? undefined : (await identity(account))?.name || account });
+  }
+  if (hasSupabaseAdmin() && !sandboxStore) {
+    const result = await sbHandleWriteAndDetail({
+      admin,
+      account,
+      role: user.role,
+      id,
+      write,
+      body: body as Record<string, unknown> | null,
+    });
+    return NextResponse.json(result.body, { status: result.status });
+  }
   const db = openDispatchStore(sandboxStore ? path : undefined);
   try {
     db.exec(write ? 'BEGIN IMMEDIATE' : 'BEGIN');

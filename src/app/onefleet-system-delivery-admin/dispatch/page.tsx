@@ -441,21 +441,21 @@ export default function DispatchPage() {
     <div className="stats-grid"><Stat label="永久單" value={templates.length} icon={<FileText size={19}/>}/><Stat label="本月待指派" value={unassigned} icon={<Clock3 size={19}/>} tone="amber"/><Stat label="本月進行中" value={inProgress} icon={<Truck size={19}/>} tone="blue"/></div>
     {catalogError && <ConsoleToast tone="error" text={`資料載入失敗：${catalogError}`} testId="catalog-error" onRetry={() => void Promise.all([refreshTemplates(), refreshResources()])} />}
     {message && <ConsoleToast tone={message.tone} text={message.text} onDismiss={() => setMessage(null)} testId="dispatch-message" />}
-    <div className="dispatch-workspace"><section className="dispatch-list-card"><header className="dispatch-card-header tw:flex-wrap tw:gap-2"><div><span className="dispatch-card-icon"><FileText size={17}/></span><div className="tw:flex tw:items-center tw:gap-2" role="tablist" aria-label="配送單檢視切換">
+    <div className="dispatch-workspace"><section className="dispatch-list-card"><header className="dispatch-card-header tw:flex-wrap tw:gap-2 tw:py-0"><div className="tw:flex tw:items-center tw:gap-6 tw:self-stretch" role="tablist" aria-label="配送單檢視切換">
         <button
           type="button"
           role="tab"
           aria-selected={listTab === "templates"}
           onClick={() => setListTab("templates")}
           className={cn(
-            "tw:cursor-pointer tw:rounded-md tw:border tw:border-solid tw:px-3 tw:py-1.5 tw:text-sm tw:font-medium tw:transition-colors",
+            "tw:relative tw:cursor-pointer tw:border-0 tw:border-b-2 tw:border-solid tw:bg-transparent tw:px-0.5 tw:py-4 tw:text-sm tw:transition-colors",
             listTab === "templates"
-              ? "tw:border-primary tw:bg-primary/10 tw:text-primary"
-              : "tw:border-transparent tw:bg-transparent tw:text-muted-foreground tw:hover:bg-muted/60 tw:hover:text-foreground"
+              ? "tw:border-b-primary tw:font-semibold tw:text-foreground"
+              : "tw:border-b-transparent tw:font-medium tw:text-muted-foreground tw:hover:text-foreground"
           )}
           data-testid="tab-templates"
         >
-          配送單列表 ({templates.length})
+          配送單列表
         </button>
         <button
           type="button"
@@ -463,17 +463,17 @@ export default function DispatchPage() {
           aria-selected={listTab === "completed"}
           onClick={() => { setListTab("completed"); setSelectedTemplateIds([]); }}
           className={cn(
-            "tw:cursor-pointer tw:rounded-md tw:border tw:border-solid tw:px-3 tw:py-1.5 tw:text-sm tw:font-medium tw:transition-colors",
+            "tw:relative tw:cursor-pointer tw:border-0 tw:border-b-2 tw:border-solid tw:bg-transparent tw:px-0.5 tw:py-4 tw:text-sm tw:transition-colors",
             listTab === "completed"
-              ? "tw:border-primary tw:bg-primary/10 tw:text-primary"
-              : "tw:border-transparent tw:bg-transparent tw:text-muted-foreground tw:hover:bg-muted/60 tw:hover:text-foreground"
+              ? "tw:border-b-primary tw:font-semibold tw:text-foreground"
+              : "tw:border-b-transparent tw:font-medium tw:text-muted-foreground tw:hover:text-foreground"
           )}
           data-testid="tab-completed"
         >
-          已完成配送單 ({completedDispatches.length})
+          已完成配送單
         </button>
-      </div></div>
-      <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2">
+      </div>
+      <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:py-2.5">
         {sandbox && <>
           <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void changeTests(false)}>新增測試配送單</Button>
           <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void changeTests(true)}>刪除測試配送單</Button>
@@ -512,7 +512,7 @@ export default function DispatchPage() {
             { label: '更改', run: () => setEditingTemplate(row) },
             { label: '刪除', danger: true, run: () => void deleteTemplate(row) },
           ]} /></td></tr>;
-      })}</tbody></table>{!testTemplates.length && filteredTemplates.length === 0 && <div className="dispatch-empty"><span>▤</span><strong>{ready ? "沒有永久單" : "載入中…"}</strong><p>永久單列表固定顯示主檔；選日期不會改變此列表。</p><button className="console-button console-button-primary" onClick={() => setChoosingOrderMode(true)}>新增訂單</button></div>}</div>
+      })}</tbody></table>{!testTemplates.length && filteredTemplates.length === 0 && <div className="dispatch-empty"><span>▤</span><strong>{ready ? "沒有配送單" : "載入中…"}</strong><p>永久單列表固定顯示主檔；選日期不會改變此列表。</p><button className="console-button console-button-primary" onClick={() => setChoosingOrderMode(true)}>新增訂單</button></div>}</div>
       <footer className="dispatch-list-footer"><span>顯示 {filteredTemplates.length} / {templates.length} 筆永久單</span><span>派發目標日期：{selectedDate}</span></footer>
       </> : <>
       <div className={`dispatch-toolbar ${styles.toolbar}`}><div className="search-box"><Search size={16} aria-hidden="true"/><input value={completedQuery} onChange={(event) => setCompletedQuery(event.target.value)} placeholder="搜尋派單編號、日期、寄件人、收件人、地址或司機" aria-label="搜尋已完成配送單"/>{completedQuery && <button onClick={() => setCompletedQuery("")} aria-label="清除搜尋">×</button>}</div></div>
