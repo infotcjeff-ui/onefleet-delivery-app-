@@ -34,6 +34,7 @@ export function useDispatchResources() {
   const errors = [warehouse.error, inventory.error, customers.error].filter(Boolean);
   return {
     ...resources,
+    saveInventory: inventory.save,
     saveCustomers: customers.save,
     ready: warehouse.ready && inventory.ready && customers.ready,
     error: errors.join(" "),

@@ -39,7 +39,7 @@ export default function DispatchPage() {
   const [orderUsers, setOrderUsers] = useState<{ account: string; name: string; company: string; active: number; role: string }[]>([]);
   const today = useMemo(() => todayValue(), []);
   const { templates, ready, error: templateError, saveTemplates, refreshTemplates } = useTemplateCatalog();
-  const { warehouses, inventory, customers, saveCustomers, ready: resourcesReady, error: resourceError, refresh: refreshResources } = useDispatchResources();
+  const { warehouses, inventory, customers, saveInventory, saveCustomers, ready: resourcesReady, error: resourceError, refresh: refreshResources } = useDispatchResources();
   const [dailyDispatches, setDailyDispatches] = useState<DispatchRecord[]>([]);
   const [sandbox, setSandbox] = useState<DispatchRecord[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -353,9 +353,34 @@ export default function DispatchPage() {
     const exists = templates.some((item) => item.id === rowToSave.id);
     const next = exists ? templates.map((item) => item.id === rowToSave.id ? rowToSave : item) : [rowToSave, ...templates];
     const customerNote = savedCustomer ? "（已儲存至客戶頁面）" : updatedCustomer ? "（已更新客戶資料）" : "";
+    let inventoryNote = "";
     try {
       await saveTemplates(next);
-      setMessage({ text: exists ? `已更新配送單：${rowToSave.deliveryId || rowToSave.id}${customerNote}` : `訂單已建立：${rowToSave.id}${customerNote}`, tone: 'success' });
+      if (!exists && rowToSave.items.length > 0) {
+        const deductById = new Map<string, number>();
+        for (const item of rowToSave.items) {
+          const stockId = item.inventoryId;
+          const qty = Number(item.quantity) || 0;
+          if (stockId && qty > 0) {
+            deductById.set(stockId, (deductById.get(stockId) ?? 0) + qty);
+          }
+        }
+        if (deductById.size > 0) {
+          const updatedAt = new Date().toISOString();
+          const nextInventory = inventory.map((stock) => {
+            const deduct = deductById.get(stock.id);
+            if (!deduct) return stock;
+            return {
+              ...stock,
+              quantity: Math.max(0, (Number(stock.quantity) || 0) - deduct),
+              updated: updatedAt,
+            };
+          });
+          await saveInventory(nextInventory);
+          inventoryNote = "（已扣除庫存）";
+        }
+      }
+      setMessage({ text: exists ? `已更新配送單：${rowToSave.deliveryId || rowToSave.id}${customerNote}` : `訂單已建立：${rowToSave.id}${customerNote}${inventoryNote}`, tone: 'success' });
       setCreatingTemplate(false);
       setEditingTemplate(null);
       setSelectedTemplateIds([]);
