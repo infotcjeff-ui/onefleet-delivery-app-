@@ -12,12 +12,12 @@ import { DispatchCalendar } from "@/components/shared/dispatch-calendar";
 import { cn } from "@/lib/utils";
 import { AdminConsoleShell, useShellNotifications } from "@/components/layout/admin-console-shell";
 import { ConsoleToast } from "@/components/layout/console-toast";
-import { type DeliveryTemplate } from "@/lib/console/deliveries";
+import { DELIVERY_TEMPLATES_KEY, type DeliveryTemplate } from "@/lib/console/deliveries";
 import { loadFleet, type FleetVehicle } from "@/lib/console/vehicles";
 import { DISPATCH_STATUSES, dispatchStatusClass, fetchDispatchRows, isCompletedStatus, mergeDispatchRows, pushDispatchRows, readLocalRows, forgetLocalRows, type DispatchRecord } from "@/lib/console/dispatch-sync";
 import { AssignDispatchDialog, jobFromRow, jobFromTemplate } from "./AssignDispatchDialog";
 import { ExcelImportDialog } from "./ExcelImportDialog";
-import { TemplateEditorDialog } from "./TemplateEditorDialog";
+import { TemplateEditorDialog, type NewRecipientInput } from "./TemplateEditorDialog";
 import { useCatalogSync, useDispatchResources, useTemplateCatalog } from "./lib/use-dispatch-catalogs";
 import { isRowLocked, type AssignJobInput, type ExtendedDispatchRecord } from "./lib/dispatch-types";
 import { pickupDiscrepancies } from "./lib/dispatch-validation";
@@ -39,7 +39,7 @@ export default function DispatchPage() {
   const [orderUsers, setOrderUsers] = useState<{ account: string; name: string; company: string; active: number; role: string }[]>([]);
   const today = useMemo(() => todayValue(), []);
   const { templates, ready, error: templateError, saveTemplates, refreshTemplates } = useTemplateCatalog();
-  const { warehouses, inventory, customers, ready: resourcesReady, error: resourceError, refresh: refreshResources } = useDispatchResources();
+  const { warehouses, inventory, customers, saveCustomers, ready: resourcesReady, error: resourceError, refresh: refreshResources } = useDispatchResources();
   const [dailyDispatches, setDailyDispatches] = useState<DispatchRecord[]>([]);
   const [sandbox, setSandbox] = useState<DispatchRecord[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -171,7 +171,11 @@ export default function DispatchPage() {
     return () => { active = false; window.clearInterval(timer); window.removeEventListener("focus", refresh); };
   }, []);
 
-  useCatalogSync(async () => { await Promise.all([refreshTemplates(), refreshResources()]); });
+  useCatalogSync(async (key) => {
+    if (!key) await Promise.all([refreshTemplates(), refreshResources()]);
+    else if (key === DELIVERY_TEMPLATES_KEY) await refreshTemplates();
+    else await refreshResources();
+  });
 
   const saving = useRef(false);
   async function reloadDailyRows() {
@@ -287,12 +291,71 @@ export default function DispatchPage() {
     return { dots, description: description || "暫無派單" };
   }
 
-  async function saveTemplateRow(row: DeliveryTemplate) {
-    const exists = templates.some((item) => item.id === row.id);
-    const next = exists ? templates.map((item) => item.id === row.id ? row : item) : [row, ...templates];
+  async function saveTemplateRow(row: DeliveryTemplate, newRecipient?: NewRecipientInput) {
+    let rowToSave = row;
+    let savedCustomer = false;
+    let updatedCustomer = false;
+    if (newRecipient) {
+      const name = newRecipient.name.trim();
+      const address = newRecipient.address.trim();
+      const phone = newRecipient.phone?.trim() ?? "";
+      const norm = (value?: string) => (value ?? "").trim().toLowerCase();
+      const matched = customers.find((item) => norm(item.name) === norm(name) && norm(item.address) === norm(address));
+      if (matched) {
+        rowToSave = { ...rowToSave, customerId: matched.id };
+        const needsTypeUpgrade = matched.type === "寄件人";
+        const needsPhone = Boolean(phone && !matched.phone?.trim());
+        if (needsTypeUpgrade || needsPhone) {
+          const timestamp = new Date().toISOString();
+          const nextCustomers = customers.map((item) =>
+            item.id === matched.id
+              ? {
+                  ...item,
+                  ...(needsTypeUpgrade ? { type: "兩者" } : {}),
+                  ...(needsPhone ? { phone } : {}),
+                  updated: timestamp,
+                }
+              : item
+          );
+          try {
+            await saveCustomers(nextCustomers);
+            updatedCustomer = true;
+          } catch (error) {
+            setMessage({ text: `儲存客戶資料失敗：${error instanceof Error ? error.message : '請檢查網絡。'}`, tone: 'error' });
+            return false;
+          }
+        }
+      } else {
+        const existingIds = new Set(customers.map((item) => item.id));
+        const suffix = `${String(Date.now()).slice(-6)}${Math.random().toString(36).slice(2, 4).toUpperCase()}`;
+        let newId = `CUST-${suffix}`;
+        while (existingIds.has(newId)) {
+          newId = `CUST-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+        }
+        const newCustomer = {
+          id: newId,
+          name,
+          type: "收件人",
+          phone,
+          address,
+          updated: new Date().toISOString(),
+        };
+        try {
+          await saveCustomers([newCustomer, ...customers]);
+          savedCustomer = true;
+          rowToSave = { ...rowToSave, customerId: newId };
+        } catch (error) {
+          setMessage({ text: `儲存客戶資料失敗：${error instanceof Error ? error.message : '請檢查網絡。'}`, tone: 'error' });
+          return false;
+        }
+      }
+    }
+    const exists = templates.some((item) => item.id === rowToSave.id);
+    const next = exists ? templates.map((item) => item.id === rowToSave.id ? rowToSave : item) : [rowToSave, ...templates];
+    const customerNote = savedCustomer ? "（已儲存至客戶頁面）" : updatedCustomer ? "（已更新客戶資料）" : "";
     try {
       await saveTemplates(next);
-      setMessage({ text: exists ? `已更新配送單：${row.deliveryId || row.id}` : `訂單已建立：${row.id}`, tone: 'success' });
+      setMessage({ text: exists ? `已更新配送單：${rowToSave.deliveryId || rowToSave.id}${customerNote}` : `訂單已建立：${rowToSave.id}${customerNote}`, tone: 'success' });
       setCreatingTemplate(false);
       setEditingTemplate(null);
       setSelectedTemplateIds([]);

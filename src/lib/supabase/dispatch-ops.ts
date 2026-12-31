@@ -45,22 +45,24 @@ export async function sbGetDetail(job: Job): Promise<Detail> {
   let last: Proof | undefined;
   for (const row of rows ?? []) {
     const action = String(row.action);
-    const proof = row.proof as Proof & { text?: string; image?: string };
+    const rawProof = row.proof as Proof & { text?: string; image?: string };
+    // Never send unused raw originals over the wire (keeps responses under Vercel's 4.5 MB limit).
+    const proof: Proof = rawProof.original ? { ...rawProof, original: undefined } : rawProof;
     if (action === 'comment') {
-      comments.push({ at: proof.at, text: String(proof.text ?? ''), image: proof.image });
+      comments.push({ at: proof.at, text: String(rawProof.text ?? ''), image: rawProof.image });
       continue;
     }
     if (action === 'location') {
       if (proof.point) track.push(proof.point);
-      last = proof;
+      last = { ...proof, image: undefined };
       continue;
     }
     if (action === 'delivery') {
       events.in_transit = proof;
-      last = proof;
+      last = { ...proof, image: undefined };
     } else if (action === 'pickup' || action === 'awaiting_transit' || action === 'signature') {
       events[action] = proof;
-      last = proof;
+      last = { ...proof, image: undefined };
     }
   }
   return { ...job, events, last, track, comments };
@@ -214,7 +216,12 @@ export async function sbHandleWriteAndDetail(params: {
   if (!/^[\w-]{1,100}$/.test(eventId)) return fail('事件編號無效');
   if (!heartbeat) {
     const prior = await sbFindEventById(id, eventId);
-    if (prior) return prior.action === action ? { status: 200, body: { job: await sbGetDetail(job), proof: prior.proof } } : fail('事件編號重複', 409);
+    if (prior) {
+      const priorProof = prior.proof as Proof;
+      return prior.action === action
+        ? { status: 200, body: { job: await sbGetDetail(job), proof: { ...priorProof, image: undefined, original: undefined } } }
+        : fail('事件編號重複', 409);
+    }
   }
   const reason = typeof body?.reason === 'string' ? body.reason.trim().slice(0, 1000) : '';
   const receipt = action === 'signature' && typeof body?.receipt === 'string' ? body.receipt : undefined;
@@ -256,5 +263,6 @@ export async function sbHandleWriteAndDetail(params: {
   await sbInsertEvent(id, action, proof);
   if (!heartbeat) await sbSaveJob(job);
   const detail = heartbeat ? job : await sbGetDetail(job);
-  return { status: 200, body: { job: detail, proof } };
+  const responseProof: Proof = { ...proof, image: undefined, original: undefined };
+  return { status: 200, body: { job: detail, proof: responseProof } };
 }

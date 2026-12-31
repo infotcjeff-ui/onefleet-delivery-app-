@@ -2,6 +2,67 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { declarationsRoot, prepareStorageDirectory, prepareStorageFile } from './storage';
+import { createAdminClient } from './supabase/server';
+
+const DECLARATIONS_TABLE = 'oda_declarations';
+const DECLARATIONS_BUCKET = 'declaration-images';
+
+function hasSupabaseAdmin(): boolean {
+  return Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL &&
+      (process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY),
+  );
+}
+
+type DeclarationRow = {
+  id: string;
+  driver_account: string;
+  driver_name: string;
+  date: string;
+  category: string;
+  custom_category: string | null;
+  amount: number | string | null;
+  notes: string;
+  images: unknown;
+  created_at: string;
+};
+
+function rowToDeclaration(row: DeclarationRow): Declaration {
+  return {
+    id: String(row.id),
+    driverAccount: String(row.driver_account),
+    driverName: String(row.driver_name || row.driver_account),
+    date: String(row.date),
+    category: row.category as DeclarationCategory,
+    ...(row.category === '其他' && row.custom_category ? { customCategory: String(row.custom_category) } : {}),
+    amount: row.amount === null || row.amount === undefined ? null : Number(row.amount),
+    notes: String(row.notes ?? ''),
+    images: Array.isArray(row.images) ? row.images.map(String) : [],
+    createdAt: new Date(row.created_at).toISOString(),
+  };
+}
+
+let bucketReady: Promise<void> | null = null;
+async function ensureDeclarationsBucket() {
+  const supabase = createAdminClient();
+  if (!bucketReady) {
+    bucketReady = (async () => {
+      const { data: existing, error: getError } = await supabase.storage.getBucket(DECLARATIONS_BUCKET);
+      if (existing && !getError) return;
+      const { error: createError } = await supabase.storage.createBucket(DECLARATIONS_BUCKET, {
+        public: false,
+        fileSizeLimit: MAX_BYTES,
+        allowedMimeTypes: Object.keys(EXT),
+      });
+      if (createError && !/already exists/i.test(createError.message)) {
+        throw createError;
+      }
+    })();
+    bucketReady.catch(() => { bucketReady = null; });
+  }
+  await bucketReady;
+  return supabase;
+}
 
 export const DECLARATION_CATEGORIES = ['抄牌', '買材料', '入油', '其他'] as const;
 export type DeclarationCategory = (typeof DECLARATION_CATEGORIES)[number];
@@ -67,7 +128,7 @@ function hasSignature(mime: string, data: Buffer): boolean {
   return false;
 }
 
-function saveImage(dataURL: string): string {
+function parseImageDataUrl(dataURL: string): { file: string; mimeType: string; data: Buffer } {
   if (typeof dataURL !== 'string' || dataURL.length > MAX_CHARS) {
     throw new DeclarationError('圖片過大或格式不正確。');
   }
@@ -83,9 +144,13 @@ function saveImage(dataURL: string): string {
   if (!hasSignature(mimeType, data)) {
     throw new DeclarationError('圖片內容與格式不符。');
   }
-
   const hash = createHash('sha256').update(data).digest('hex').slice(0, 32);
   const file = `decl-${hash}.${EXT[mimeType]}`;
+  return { file, mimeType, data };
+}
+
+function saveImageLocal(dataURL: string): string {
+  const { file, data } = parseImageDataUrl(dataURL);
   const dir = prepareStorageDirectory(imagesDir());
   const target = join(dir, file);
   if (!existsSync(target)) {
@@ -100,6 +165,37 @@ function saveImage(dataURL: string): string {
     }
   }
   return `/api/declarations/media/${file}`;
+}
+
+async function saveImageSupabase(dataURL: string): Promise<string> {
+  const { file, mimeType, data } = parseImageDataUrl(dataURL);
+  const supabase = await ensureDeclarationsBucket();
+  const { error } = await supabase.storage.from(DECLARATIONS_BUCKET).upload(file, data, {
+    contentType: mimeType,
+    cacheControl: '86400',
+    upsert: true,
+  });
+  if (error) throw error;
+  return `/api/declarations/media/${file}`;
+}
+
+export async function readDeclarationMedia(file: string): Promise<{ data: Buffer; contentType: string } | null> {
+  if (typeof file !== 'string' || !FILE_RE.test(file)) {
+    throw new DeclarationError('檔案格式不正確。');
+  }
+  if (hasSupabaseAdmin()) {
+    const supabase = createAdminClient();
+    const { data, error } = await supabase.storage.from(DECLARATIONS_BUCKET).download(file);
+    if (error || !data) {
+      const msg = error?.message ?? '';
+      if (/not found|no such|404/i.test(msg) || !data) return null;
+      throw error;
+    }
+    return { data: Buffer.from(await data.arrayBuffer()), contentType: declarationMediaMime(file) };
+  }
+  const full = declarationMediaPath(file);
+  if (!existsSync(full)) return null;
+  return { data: readFileSync(full), contentType: declarationMediaMime(file) };
 }
 
 export function declarationMediaPath(file: string): string {
@@ -120,7 +216,16 @@ export function declarationMediaMime(file: string): string {
   return MIME[ext] ?? 'application/octet-stream';
 }
 
-export function listDeclarations(filter?: { driverAccount?: string; date?: string }): Declaration[] {
+export async function listDeclarations(filter?: { driverAccount?: string; date?: string }): Promise<Declaration[]> {
+  if (hasSupabaseAdmin()) {
+    const supabase = createAdminClient();
+    let query = supabase.from(DECLARATIONS_TABLE).select('*');
+    if (filter?.driverAccount) query = query.eq('driver_account', filter.driverAccount);
+    if (filter?.date) query = query.eq('date', filter.date);
+    const { data, error } = await query.order('date', { ascending: false }).order('created_at', { ascending: false });
+    if (error) throw error;
+    return (data ?? []).map((row) => rowToDeclaration(row as DeclarationRow));
+  }
   let items = readAll();
   if (filter?.driverAccount) {
     items = items.filter((item) => item.driverAccount === filter.driverAccount);
@@ -131,7 +236,7 @@ export function listDeclarations(filter?: { driverAccount?: string; date?: strin
   return items.sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
 }
 
-export function createDeclaration(input: {
+export async function createDeclaration(input: {
   driverAccount: string;
   driverName?: string;
   date: unknown;
@@ -140,7 +245,7 @@ export function createDeclaration(input: {
   amount?: unknown;
   notes?: unknown;
   images: unknown;
-}): Declaration {
+}): Promise<Declaration> {
   const date = typeof input.date === 'string' ? input.date.trim() : '';
   if (!DATE_RE.test(date)) {
     throw new DeclarationError('請選擇有效的申報日期。');
@@ -166,11 +271,16 @@ export function createDeclaration(input: {
   if (rawImages.length > MAX_IMAGES) {
     throw new DeclarationError(`每次申報最多可上載 ${MAX_IMAGES} 張圖片。`);
   }
-  const images = rawImages.map((img) => saveImage(String(img)));
-  if (images.length === 0) {
+  if (rawImages.length === 0) {
     throw new DeclarationError('請至少上載一張圖片。');
   }
 
+  const useSupabase = hasSupabaseAdmin();
+  const images = useSupabase
+    ? await Promise.all(rawImages.map((img) => saveImageSupabase(String(img))))
+    : rawImages.map((img) => saveImageLocal(String(img)));
+
+  const now = new Date().toISOString();
   const declaration: Declaration = {
     id: randomUUID(),
     driverAccount: input.driverAccount,
@@ -181,8 +291,27 @@ export function createDeclaration(input: {
     amount,
     notes,
     images,
-    createdAt: new Date().toISOString(),
+    createdAt: now,
   };
+
+  if (useSupabase) {
+    const supabase = createAdminClient();
+    const { error } = await supabase.from(DECLARATIONS_TABLE).insert({
+      id: declaration.id,
+      driver_account: declaration.driverAccount,
+      driver_name: declaration.driverName,
+      date: declaration.date,
+      category: declaration.category,
+      custom_category: declaration.customCategory ?? null,
+      amount: declaration.amount,
+      notes: declaration.notes,
+      images: declaration.images,
+      created_at: now,
+      updated_at: now,
+    });
+    if (error) throw error;
+    return declaration;
+  }
 
   const items = readAll();
   items.unshift(declaration);
@@ -190,7 +319,23 @@ export function createDeclaration(input: {
   return declaration;
 }
 
-export function deleteDeclaration(id: string, requester: { account: string; role: string }): boolean {
+export async function deleteDeclaration(id: string, requester: { account: string; role: string }): Promise<boolean> {
+  if (hasSupabaseAdmin()) {
+    const supabase = createAdminClient();
+    const { data: target, error: getError } = await supabase
+      .from(DECLARATIONS_TABLE)
+      .select('id, driver_account')
+      .eq('id', id)
+      .maybeSingle();
+    if (getError) throw getError;
+    if (!target) return false;
+    if (requester.role !== 'Admin' && target.driver_account !== requester.account) {
+      throw new DeclarationError('沒有權限刪除此申報。');
+    }
+    const { error: delError } = await supabase.from(DECLARATIONS_TABLE).delete().eq('id', id);
+    if (delError) throw delError;
+    return true;
+  }
   const items = readAll();
   const index = items.findIndex((item) => item.id === id);
   if (index === -1) return false;

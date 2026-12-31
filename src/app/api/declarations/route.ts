@@ -3,6 +3,8 @@ import { NextResponse } from 'next/server';
 import { verifySession } from '@/lib/session';
 import { createDeclaration, DeclarationError, listDeclarations } from '@/lib/declarations-server';
 
+export const runtime = 'nodejs';
+
 async function getSession() {
   const token = (await cookies()).get('onefleet_session')?.value;
   return token ? verifySession(token) : null;
@@ -15,14 +17,19 @@ export async function GET(request: Request) {
   }
   const { searchParams } = new URL(request.url);
   const date = searchParams.get('date') || undefined;
-  if (session.role === 'Driver') {
-    return NextResponse.json({ declarations: listDeclarations({ driverAccount: session.account, date }) });
+  try {
+    if (session.role === 'Driver') {
+      return NextResponse.json({ declarations: await listDeclarations({ driverAccount: session.account, date }) });
+    }
+    if (session.role === 'Admin') {
+      const driver = searchParams.get('driver') || undefined;
+      return NextResponse.json({ declarations: await listDeclarations({ driverAccount: driver, date }) });
+    }
+    return NextResponse.json({ error: '沒有權限。' }, { status: 403 });
+  } catch (error) {
+    console.error('[declarations GET]', error);
+    return NextResponse.json({ error: '載入申報紀錄失敗。' }, { status: 500 });
   }
-  if (session.role === 'Admin') {
-    const driver = searchParams.get('driver') || undefined;
-    return NextResponse.json({ declarations: listDeclarations({ driverAccount: driver, date }) });
-  }
-  return NextResponse.json({ error: '沒有權限。' }, { status: 403 });
 }
 
 export async function POST(request: Request) {
@@ -35,7 +42,7 @@ export async function POST(request: Request) {
   }
   try {
     const body = await request.json();
-    const declaration = createDeclaration({
+    const declaration = await createDeclaration({
       driverAccount: session.account,
       driverName: typeof body.driverName === 'string' ? body.driverName : session.account,
       date: body.date,
@@ -50,6 +57,7 @@ export async function POST(request: Request) {
     if (error instanceof DeclarationError) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
+    console.error('[declarations POST]', error);
     return NextResponse.json({ error: '申報提交失敗。' }, { status: 500 });
   }
 }

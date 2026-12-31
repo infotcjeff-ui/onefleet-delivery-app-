@@ -6,6 +6,12 @@ import type { InventoryItem, ResourceOption } from "./lib/dispatch-types";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
 import styles from "./dispatch.module.css";
 
+export type NewRecipientInput = {
+  name: string;
+  address: string;
+  phone?: string;
+};
+
 type TemplateDraft = {
   id?: string;
   deliveryId?: string;
@@ -15,6 +21,7 @@ type TemplateDraft = {
   senderAccount: string;
   sender: string;
   recipient: string;
+  recipientPhone: string;
   address: string;
   items: DeliveryItem[];
   active: boolean;
@@ -39,6 +46,7 @@ function toDraft(template: DeliveryTemplate | undefined, customers: ResourceOpti
     senderAccount: template?.senderAccount ?? "",
     sender: template?.sender ?? "",
     recipient: template?.recipient ?? "",
+    recipientPhone: "",
     address: template?.address ?? "",
     items: template?.items ?? [],
     active: true,
@@ -52,7 +60,7 @@ export function TemplateEditorDialog({ template, users, warehouses, inventory, c
   inventory: InventoryItem[];
   customers: ResourceOption[];
   onClose: () => void;
-  onSave: (row: DeliveryTemplate) => Promise<boolean>;
+  onSave: (row: DeliveryTemplate, newRecipient?: NewRecipientInput) => Promise<boolean>;
 }) {
   const titleId = useId();
   const [draft, setDraft] = useState<TemplateDraft>(() => toDraft(template, customers));
@@ -102,7 +110,14 @@ export function TemplateEditorDialog({ template, users, warehouses, inventory, c
       createdAt: template?.createdAt ?? timestamp,
       updatedAt: timestamp,
     };
-    const ok = await onSave(row);
+    const newRecipient: NewRecipientInput | undefined = manualRecipient
+      ? {
+          name: draft.recipient.trim(),
+          address: draft.address.trim(),
+          phone: draft.recipientPhone.trim() || undefined,
+        }
+      : undefined;
+    const ok = await onSave(row, newRecipient);
     setSaving(false);
     if (!ok) setError("儲存失敗，請檢查網絡後重試。");
   }
@@ -137,14 +152,14 @@ export function TemplateEditorDialog({ template, users, warehouses, inventory, c
                 <label htmlFor={recipientFieldId}>{manualRecipient ? "收件人聯絡人" : "選擇客戶"}</label>
                 <button type="button" disabled={saving} onClick={() => {
                   setManualRecipient(!manualRecipient);
-                  update({ customerId: "", recipient: "", address: "" });
+                  update({ customerId: "", recipient: "", recipientPhone: "", address: "" });
                   setError("");
                 }}>
                   {manualRecipient ? "返回選擇現有客戶" : "+ 新增收件人"}
                 </button>
               </div>
               {manualRecipient ? (
-                <input id={recipientFieldId} required value={draft.recipient} onChange={(event) => update({ recipient: event.target.value })} placeholder="輸入聯絡人姓名" />
+                <input id={recipientFieldId} required value={draft.recipient} onChange={(event) => update({ recipient: event.target.value })} placeholder="輸入聯絡人姓名" data-testid="template-recipient-input" />
               ) : (
                 <Select value={draft.customerId || null} onValueChange={(value) => {
                   const customer = customers.find((item) => item.id === value);
@@ -161,6 +176,13 @@ export function TemplateEditorDialog({ template, users, warehouses, inventory, c
                 </Select>
               )}
             </div>
+            {manualRecipient && (
+              <label>聯絡電話
+                <input type="tel" value={draft.recipientPhone}
+                  onChange={(event) => update({ recipientPhone: event.target.value })}
+                  placeholder="選填（用於儲存至客戶名錄）" data-testid="template-recipient-phone" />
+              </label>
+            )}
             {(manualRecipient || draft.customerId) && (
               <label>收件地址
                 <input required={manualRecipient} readOnly={!manualRecipient} value={draft.address}
@@ -168,6 +190,7 @@ export function TemplateEditorDialog({ template, users, warehouses, inventory, c
                   placeholder={manualRecipient ? "輸入完整送貨地址" : "此客戶尚未設定地址"} data-testid="template-address" />
               </label>
             )}
+            {manualRecipient && <p className={styles.assignHint}>建立訂單後，系統會自動將此收件人儲存至「客戶」頁面名錄。</p>}
           </fieldset>
           <fieldset>
             <legend>貨品</legend>

@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { CalendarDays, CheckCircle2, ChevronRight, History, PackageOpen, Truck } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { PortalShell } from '@/components/layout/portal-shell';
 import { DeliveryCalendar } from './delivery-calendar';
 import { dispatchRequest, hkDate, type Job } from '@/lib/driver-flow';
@@ -11,6 +12,7 @@ import { Card, CardTitle } from '@/components/ui/card';
 import { EmptyState } from '@/components/shared/empty-state';
 import { DeliveryRow } from './delivery-row';
 import { useLogoutGuard, useQueue } from './use-proof-queue';
+import { clearAll, drain } from './queue';
 import { cacheList, cachedList } from './offline-cache';
 
 type Assignments = { jobs: Job[]; driverName: string };
@@ -116,9 +118,18 @@ export default function DriverList({ home = false, account }: { home?: boolean; 
       </Card>}
       <section className="tw:grid tw:grid-cols-1 tw:gap-3">
         {error && jobs && <p role="status" className={cn(note, 'tw:rounded-xl tw:border tw:border-warning/30 tw:bg-warning/10 tw:px-3 tw:py-2 tw:text-warning')}>離線，顯示上次載入的配送單：{error}</p>}
-        {(queue.pending > 0 || queue.authExpired) && <p role="status" className={cn(note, queue.authExpired ? 'tw:rounded-xl tw:border tw:border-destructive/30 tw:bg-destructive/10 tw:px-3 tw:py-2 tw:text-destructive' : 'tw:rounded-xl tw:bg-delivery-line tw:px-3 tw:py-2 tw:text-delivery')}>
-          {queue.authExpired ? (queue.error || '登入已過期，請重新登入。') : `待同步 ${queue.pending} 項${queue.syncing ? '（同步中…）' : queue.online ? '' : '（離線，稍後自動重試）'}${queue.error && !queue.syncing ? ` · ${queue.error}` : ''}`}
-        </p>}
+        {(queue.pending > 0 || queue.authExpired) && <div role="status" className={cn(note, 'tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-2', queue.authExpired ? 'tw:rounded-xl tw:border tw:border-destructive/30 tw:bg-destructive/10 tw:px-3 tw:py-2 tw:text-destructive' : 'tw:rounded-xl tw:bg-delivery-line tw:px-3 tw:py-2 tw:text-delivery')}>
+          <span className="tw:min-w-0 tw:flex-1">
+            {queue.authExpired ? (queue.error || '登入已過期，請重新登入。') : `待同步 ${queue.pending} 項${queue.syncing ? '（同步中…）' : queue.online ? '' : '（離線，稍後自動重試）'}${queue.error && !queue.syncing ? ` · ${queue.error}` : ''}${queue.failedJobId && !queue.syncing ? `（${queue.failedJobId}）` : ''}`}
+          </span>
+          {!queue.authExpired && !queue.syncing && queue.error && <div className="tw:flex tw:shrink-0 tw:items-center tw:gap-1.5">
+            {queue.online && <Button size="sm" variant="outline" className="tw:h-7 tw:px-2.5 tw:text-xs" onClick={() => { void drain(account); }}>重試</Button>}
+            <Button size="sm" variant="outline" className="tw:h-7 tw:px-2.5 tw:text-xs" onClick={() => {
+              if (!window.confirm(`仍有 ${queue.pending} 項紀錄未能同步${queue.failedJobId ? `（${queue.failedJobId}）` : ''}，清除後將不會上傳。確定要清除嗎？`)) return;
+              void clearAll(account);
+            }}>清除</Button>
+          </div>}
+        </div>}
         {home ? <div className="tw:flex tw:items-center tw:justify-between tw:gap-2 tw:pt-1">
           <div className="tw:flex tw:items-center tw:gap-2">
             <CardTitle className="tw:text-lg tw:sm:text-xl">今日配送單</CardTitle>

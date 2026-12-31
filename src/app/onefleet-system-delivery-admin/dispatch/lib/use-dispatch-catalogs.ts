@@ -34,6 +34,7 @@ export function useDispatchResources() {
   const errors = [warehouse.error, inventory.error, customers.error].filter(Boolean);
   return {
     ...resources,
+    saveCustomers: customers.save,
     ready: warehouse.ready && inventory.ready && customers.ready,
     error: errors.join(" "),
     refresh,
@@ -41,13 +42,13 @@ export function useDispatchResources() {
 }
 
 /** Re-read the catalogs whenever a catalog write (ours, another tab or the driver app) lands. */
-export function useCatalogSync(refresh: () => Promise<void> | void) {
+export function useCatalogSync(refresh: (key?: string) => Promise<void> | void) {
   useEffect(() => {
     const keys = [DELIVERY_TEMPLATES_KEY, ...Object.values(RESOURCE_KEYS)];
     const handler = (event: Event) => {
       const detail = (event as CustomEvent<{ key?: string } | undefined>).detail;
       const key = detail?.key ?? (event as StorageEvent).key ?? undefined;
-      if (!key || keys.includes(key)) void refresh();
+      if (!key || keys.includes(key)) void refresh(key);
     };
     window.addEventListener("onefleet:deliveries-updated", handler);
     window.addEventListener("storage", handler);

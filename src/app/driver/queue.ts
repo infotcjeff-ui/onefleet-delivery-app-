@@ -36,6 +36,7 @@ export type QueueSummary = {
   syncing: boolean;
   online: boolean;
   error?: string;
+  failedJobId?: string;
   /** Set when the server rejected the session; retrying will not help. */
   authExpired: boolean;
 };
@@ -139,6 +140,17 @@ export async function discard(account: string, seq: number): Promise<void> {
   notify();
 }
 
+export async function clearAll(account: string): Promise<void> {
+  const db = await openDb(account);
+  const tx = db.transaction(STORE, 'readwrite');
+  const committed = done(tx);
+  committed.catch(() => {});
+  tx.objectStore(STORE).clear();
+  await committed;
+  lastError = undefined;
+  notify();
+}
+
 async function markFailed(account: string, row: QueuedProof, message: string): Promise<void> {
   const db = await openDb(account);
   const tx = db.transaction(STORE, 'readwrite');
@@ -164,9 +176,16 @@ export async function attachPoint(account: string, seq: number, point?: Point, e
   notify();
 }
 
+const MAX_REQUEST_IMAGES_LENGTH = 3_500_000;
+
 function body(row: QueuedProof): ProofPayload {
   const { action, eventId, submittedAt, capturedAt, source, image, original, point, locationError, actualQuantities, reason, receipt } = row;
-  return { action, eventId, submittedAt, capturedAt, source, image, original, point, locationError, actualQuantities, reason, receipt };
+  // Avoid duplicating identical or oversized original photos so requests stay
+  // under serverless body limits (4.5 MB on Vercel), including older queued rows.
+  const sendOriginal = original && original !== image && (image?.length ?? 0) + original.length <= MAX_REQUEST_IMAGES_LENGTH
+    ? original
+    : undefined;
+  return { action, eventId, submittedAt, capturedAt, source, image, original: sendOriginal, point, locationError, actualQuantities, reason, receipt };
 }
 
 /**
@@ -210,7 +229,11 @@ export function drain(account: string, onSynced?: (job: Detail, row: QueuedProof
             break;
           }
           if (!response.ok) {
-            const message = (await response.json().catch(() => null))?.error || '同步失敗，請檢查網絡並重試。';
+            const payload = await response.json().catch(() => null) as { error?: string } | null;
+            const fallback = response.status === 413
+              ? '照片檔案過大（HTTP 413），請重新拍攝或清除後重試。'
+              : `同步失敗（HTTP ${response.status}），請稍後重試。`;
+            const message = payload?.error || fallback;
             await markFailed(account, row, message);
             blocked.add(row.jobId);
             lastError = message;
@@ -245,5 +268,12 @@ export function subscribe(listener: () => void) {
 export async function summary(account: string, jobId?: string): Promise<QueueSummary> {
   const rows = await entries(account, jobId);
   const failed = rows.find(row => row.error);
-  return { pending: rows.length, syncing, online, error: lastError ?? failed?.error, authExpired };
+  return {
+    pending: rows.length,
+    syncing,
+    online,
+    error: failed?.error ?? (rows.length ? lastError : undefined),
+    failedJobId: failed?.jobId,
+    authExpired,
+  };
 }

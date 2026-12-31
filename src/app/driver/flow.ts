@@ -1,6 +1,6 @@
 import type { Point } from '@/lib/driver-flow';
 
-export const MAX_PROOF_LENGTH = 3_500_000;
+export const MAX_PROOF_LENGTH = 1_500_000;
 export const MAX_PHOTO_EDGE = 1920;
 
 export type LocationReason = 'denied' | 'timeout' | 'unavailable' | 'error';
@@ -100,7 +100,7 @@ async function compressImage(image: HTMLImageElement): Promise<string> {
     }
     scale *= 0.75;
   }
-  throw new Error('照片壓縮後仍超過 3.5MB，請重新拍攝或選擇較小的照片。');
+  throw new Error('照片壓縮後仍超過 1.5MB，請重新拍攝或選擇較小的照片。');
 }
 
 /**
@@ -146,7 +146,21 @@ export async function watermarkPhoto(dataUrl: string, info: { id: string; source
     const data = canvas.toDataURL('image/jpeg', quality);
     if (data.length <= MAX_PROOF_LENGTH) return data;
   }
-  throw new Error('照片加上浮水印後仍超過 3.5MB，請重新拍攝或選擇較小的照片。');
+  let scale = 0.75;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const resized = document.createElement('canvas');
+    resized.width = Math.max(1, Math.round(canvas.width * scale));
+    resized.height = Math.max(1, Math.round(canvas.height * scale));
+    const resizedContext = resized.getContext('2d');
+    if (!resizedContext) break;
+    resizedContext.drawImage(canvas, 0, 0, resized.width, resized.height);
+    for (const quality of [0.8, 0.65, 0.5]) {
+      const data = resized.toDataURL('image/jpeg', quality);
+      if (data.length <= MAX_PROOF_LENGTH) return data;
+    }
+    scale *= 0.75;
+  }
+  throw new Error('照片加上浮水印後仍超過 1.5MB，請重新拍攝或選擇較小的照片。');
 }
 
 export function formatTime(value?: string) {

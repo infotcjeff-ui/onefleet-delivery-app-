@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { verifySession } from '@/lib/session';
 import { openDispatchStore } from '@/lib/dispatch-store';
-import { CatalogError, readCatalog, validCatalogKey, writeCatalog, type CatalogRow } from '@/lib/catalog-store';
+import { CATALOG_KEYS, CatalogError, readCatalog, toCount, validCatalogKey, writeCatalog, type CatalogRow } from '@/lib/catalog-store';
 import { createAdminClient } from '@/lib/supabase/server';
 
 export const runtime = 'nodejs';
@@ -40,12 +40,33 @@ async function writeSupabaseCatalog(key: string, rows: unknown, version?: string
   if (version !== undefined && version !== current.version) {
     throw new CatalogError('資料已被其他管理員更新，請重新載入。', 409);
   }
+  let nextRows = rows as CatalogRow[];
+  if (validKey === CATALOG_KEYS.inventory) {
+    const existing = new Map(current.rows.map((row) => [String(row.id), row]));
+    const incomingIds = new Set(nextRows.map((row) => String(row.id)));
+    nextRows = nextRows.map((row) => {
+      const old = existing.get(String(row.id));
+      const reserved = old ? toCount(old.reserved) : 0;
+      const quantity = toCount(row.quantity);
+      if (quantity < reserved) {
+        throw new CatalogError(`「${String(row.name ?? row.id)}」已有 ${reserved} 件被派單保留，數量不可低於保留量。`, 409);
+      }
+      return { ...row, quantity, reserved };
+    });
+    for (const old of current.rows) {
+      if (incomingIds.has(String(old.id))) continue;
+      const reserved = toCount(old.reserved);
+      if (reserved > 0) {
+        throw new CatalogError(`「${String(old.name ?? old.id)}」仍有 ${reserved} 件被派單保留，不可刪除。`, 409);
+      }
+    }
+  }
   const { error } = await createAdminClient()
     .from('oda_catalog')
-    .upsert({ key: validKey, data: rows, updated_at: new Date().toISOString() }, { onConflict: 'key' });
+    .upsert({ key: validKey, data: nextRows, updated_at: new Date().toISOString() }, { onConflict: 'key' });
   if (error) throw error;
-  const serialized = JSON.stringify(rows);
-  return { key: validKey, rows: rows as CatalogRow[], version: versionOf(serialized), exists: true };
+  const serialized = JSON.stringify(nextRows);
+  return { key: validKey, rows: nextRows, version: versionOf(serialized), exists: true };
 }
 
 /**

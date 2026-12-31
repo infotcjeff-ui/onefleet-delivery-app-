@@ -42,7 +42,7 @@ const CATEGORY_TONES: Record<DeclarationCategory, Tone> = {
 
 const MAX_IMAGES = 6;
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
-const COMPRESS_THRESHOLD = 1.2 * 1024 * 1024;
+const COMPRESS_THRESHOLD = 600 * 1024;
 const MAX_EDGE = 1600;
 
 function yesterdayHk(): string {
@@ -211,16 +211,19 @@ export function DeclarationDialog({
           images,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => null) as { error?: string; declaration?: DeclarationItem } | null;
       if (!res.ok) {
-        setError(data.error || '提交失敗，請稍後再試。');
+        const fallback = res.status === 413
+          ? '圖片檔案過大（HTTP 413），請減少張數或重新拍攝。'
+          : `提交失敗（HTTP ${res.status}），請稍後再試。`;
+        setError(data?.error || fallback);
         return;
       }
       setCustomCategory('');
       setAmount('');
       setNotes('');
       setImages([]);
-      if (data.declaration) {
+      if (data?.declaration) {
         onCreated(data.declaration);
       }
       setSuccess('已提交申報');

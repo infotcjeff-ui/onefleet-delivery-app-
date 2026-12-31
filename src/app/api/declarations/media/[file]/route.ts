@@ -1,8 +1,9 @@
-import { existsSync, readFileSync } from 'node:fs';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { verifySession } from '@/lib/session';
-import { DeclarationError, declarationMediaMime, declarationMediaPath } from '@/lib/declarations-server';
+import { DeclarationError, readDeclarationMedia } from '@/lib/declarations-server';
+
+export const runtime = 'nodejs';
 
 export async function GET(_request: Request, context: { params: Promise<{ file: string }> }) {
   const token = (await cookies()).get('onefleet_session')?.value;
@@ -15,15 +16,14 @@ export async function GET(_request: Request, context: { params: Promise<{ file: 
   }
   const { file } = await context.params;
   try {
-    const full = declarationMediaPath(file);
-    if (!existsSync(full)) {
+    const media = await readDeclarationMedia(file);
+    if (!media) {
       return NextResponse.json({ error: '找不到圖片。' }, { status: 404 });
     }
-    const data = readFileSync(full);
-    return new NextResponse(data, {
+    return new NextResponse(new Uint8Array(media.data), {
       status: 200,
       headers: {
-        'Content-Type': declarationMediaMime(file),
+        'Content-Type': media.contentType,
         'Cache-Control': 'private, max-age=86400',
       },
     });
@@ -31,6 +31,7 @@ export async function GET(_request: Request, context: { params: Promise<{ file: 
     if (error instanceof DeclarationError) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
+    console.error('[declarations media GET]', error);
     return NextResponse.json({ error: '讀取圖片失敗。' }, { status: 500 });
   }
 }

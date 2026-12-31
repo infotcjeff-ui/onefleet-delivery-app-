@@ -46,6 +46,7 @@ const TITLE_BY_PATH: Record<string, string> = {
   [`${BASE}/dispatch`]: "派單",
   [`${BASE}/warehouse`]: "倉庫",
   [`${BASE}/warehouse/inventory`]: "庫存",
+  [`${BASE}/warehouse/inventory/new`]: "新增庫存",
   [`${BASE}/customers`]: "客戶",
   [`${BASE}/vehicle`]: "車輛管理",
   [`${BASE}/vehicle/add`]: "新增車輛",
@@ -61,6 +62,7 @@ const TITLE_BY_PATH: Record<string, string> = {
 
 export function adminTitleForPath(pathname: string): string {
   if (TITLE_BY_PATH[pathname]) return TITLE_BY_PATH[pathname];
+  if (/^\/onefleet-system-delivery-admin\/warehouse\/inventory\/[^/]+$/.test(pathname)) return "庫存詳情";
   if (/^\/onefleet-system-delivery-admin\/vehicle\/[^/]+\/edit$/.test(pathname)) return "編輯車輛";
   if (/^\/onefleet-system-delivery-admin\/vehicle\/insurance\/[^/]+\/edit$/.test(pathname)) return "車輛保險";
   if (/^\/onefleet-system-delivery-admin\/vehicle\/licence\/[^/]+\/edit$/.test(pathname)) return "車輛牌簿";

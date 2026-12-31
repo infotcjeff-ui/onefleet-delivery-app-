@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { ConsoleToast, ConsoleToastProvider } from '@/components/layout/console-toast';
 import { dispatchRequest, isPastDelivery, stages, type Detail, type Point, type Proof, type Stage } from '@/lib/driver-flow';
-import { getPoint, locationReason, formatTime, preparePhoto, watermarkPhoto, rememberPoint, recentPoint } from '../flow';
+import { getPoint, locationReason, formatTime, MAX_PROOF_LENGTH, preparePhoto, watermarkPhoto, rememberPoint, recentPoint } from '../flow';
 import { isLocalDispatch } from '@/lib/local-dispatch';
 import { attachPoint, discard, drain, enqueue, entries, eventId, type ProofPayload, type QueuedProof } from '../queue';
 import { useAccount, useLogoutGuard, useQueue } from '../use-proof-queue';
@@ -164,11 +164,17 @@ function Delivery({ id }: { id: string }) {
         time: at,
       });
       markItemChecked(index, { method: 'photo', at, image });
-    } catch {
+    } catch (reason) {
+      if (!/^image\/(jpeg|png)$/.test(file.type)) {
+        setError(reason instanceof Error ? reason.message : '照片格式不支援，請重新拍攝。');
+        return;
+      }
       const reader = new FileReader();
       reader.onload = () => {
-        if (typeof reader.result === 'string') {
+        if (typeof reader.result === 'string' && reader.result.length <= MAX_PROOF_LENGTH) {
           markItemChecked(index, { method: 'photo', at, image: reader.result });
+        } else {
+          setError('照片檔案過大，請重新拍攝。');
         }
       };
       reader.readAsDataURL(file);
@@ -435,7 +441,6 @@ function Delivery({ id }: { id: string }) {
                     capturedAt: firstPhoto?.at ?? new Date().toISOString(),
                     source: firstPhoto ? 'camera' : undefined,
                     image: firstPhoto?.image,
-                    original: firstPhoto?.image,
                   });
                 }}>
                   {busy ? '處理中…' : '確定'}
