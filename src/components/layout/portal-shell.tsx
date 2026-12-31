@@ -44,7 +44,7 @@ export function PortalShell(props: { title: string; active: "home" | "deliveries
   return <div className={`portal ${driver ? 'tw:fixed tw:inset-0 tw:overflow-hidden tw:max-sm:pb-[calc(6rem+env(safe-area-inset-bottom))]!' : ''} ${!driver && active === "settings" ? "portal-settings" : ""} ${collapsed ? "portal-sidebar-collapsed" : ""}`}>
     <header className="portal-header">
       {!driver && active === "settings" && <button className="icon-button menu-button" type="button" aria-label="開啟選單" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}>☰</button>}
-      <Link className="portal-brand" href={home} onClick={() => setDrawerOpen(false)} aria-label="OneFleet 主頁"><Image src="/onefleet.png" alt="OneFleet" width={112} height={42} priority /></Link>
+      <Link className={`portal-brand ${driver && active === "home" ? "tw:absolute tw:left-1/2 tw:-translate-x-1/2" : ""}`} href={home} onClick={() => setDrawerOpen(false)} aria-label="OneFleet 主頁"><Image src="/onefleet.png" alt="OneFleet" width={112} height={42} priority /></Link>
       {driver && (active === "deliveries" || active === "settings") && <h1 className="tw:absolute tw:left-1/2 tw:-translate-x-1/2 tw:m-0 tw:text-lg tw:sm:text-xl tw:leading-tight tw:font-semibold tw:text-foreground/85">{title}</h1>}
       {!driver && active === "settings" && <h1 className="portal-title">{title}</h1>}
       {!driver && <div className="account-area"><span className="avatar" aria-hidden="true">{auth.account.slice(0, 1).toUpperCase()}</span><span className="account-name">{auth.account}<small>{auth.role}</small></span><Button variant="outline" onClick={logout}>登出</Button></div>}

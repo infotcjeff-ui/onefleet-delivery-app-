@@ -593,34 +593,6 @@ export function DeclarationDialog({
                               HK$ {item.amount}
                             </span>
                           )}
-                          {confirmDeleteId === item.id ? (
-                            <div className="tw:flex tw:items-center tw:gap-1">
-                              <button
-                                type="button"
-                                disabled={deletingId === item.id}
-                                onClick={() => handleDelete(item.id)}
-                                className="tw:cursor-pointer tw:rounded-md tw:border-0 tw:bg-destructive tw:px-2 tw:py-1 tw:text-xs tw:font-semibold tw:text-destructive-foreground tw:disabled:opacity-50"
-                              >
-                                {deletingId === item.id ? '刪除中' : '刪除'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteId(null)}
-                                className="tw:cursor-pointer tw:rounded-md tw:border-0 tw:bg-muted tw:px-2 tw:py-1 tw:text-xs tw:font-medium tw:text-foreground"
-                              >
-                                取消
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(item.id)}
-                              aria-label="刪除申報"
-                              className="tw:grid tw:size-8 tw:cursor-pointer tw:place-items-center tw:rounded-lg tw:border-0 tw:bg-transparent tw:text-muted-foreground tw:hover:bg-destructive-soft tw:hover:text-destructive"
-                            >
-                              <Trash2 size={15} />
-                            </button>
-                          )}
                         </div>
                       </div>
 
